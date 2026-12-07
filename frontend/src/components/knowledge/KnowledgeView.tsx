@@ -1,6 +1,6 @@
-// frontend/src/components/knowledge/KnowledgeView.tsx
-// 知识库视图:Resizable 分栏(目录树 | 文档查看器),挂载时拉取 manifest。
-// 刷新入口统一收口到 KnowledgeTree 树面板顶部,本视图 header 只放导入/导出。
+// 知识库视图:接入工作区外壳——顶栏(标题 / 搜索 / 导入导出)+ 上下文栏(目录树)+ 文档查看器。
+// 搜索放在顶栏、结果列在上下文栏:窄屏下上下文栏变成抽屉,输入搜索词时自动打开。
+// 刷新入口统一收口到 KnowledgeTree 树面板顶部,本视图顶栏只放导入/导出。
 import { useEffect, useRef, useState } from 'react';
 import type { InputHTMLAttributes } from 'react';
 import { Download, FileUp, FolderUp, Import } from 'lucide-react';
@@ -8,11 +8,6 @@ import type {
   KnowledgeImportFile,
   KnowledgeImportReport,
 } from '@ai-task-flow/shared';
-import {
-  ResizablePanelGroup,
-  ResizablePanel,
-  ResizableHandle,
-} from '@/components/ui/resizable';
 import { Button } from '@/components/ui/button';
 import { useKnowledgeStore } from '@/stores/knowledgeStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -25,7 +20,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { worklogApi } from '@/api/worklog';
 import { buildWorklogIndex } from '@/lib/knowledgeViews';
 import { toast } from '@/components/ui/toaster';
-import { useNarrowViewport } from '@/hooks/useNarrowViewport';
+import { SearchInput } from '@/components/common/SearchInput';
+import { WorkspaceLayout, WorkspaceToolbar } from '@/components/layout/WorkspaceLayout';
 import { KnowledgeTree } from './KnowledgeTree';
 import { KnowledgeViewer } from './KnowledgeViewer';
 
@@ -63,6 +59,9 @@ export function KnowledgeView() {
   const setManifest = useKnowledgeStore((s) => s.setManifest);
   const setError = useKnowledgeStore((s) => s.setError);
   const setWorklogIndex = useKnowledgeStore((s) => s.setWorklogIndex);
+  const currentPath = useKnowledgeStore((s) => s.currentPath);
+  const searchQuery = useKnowledgeStore((s) => s.searchQuery);
+  const setSearchQuery = useKnowledgeStore((s) => s.setSearchQuery);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -71,8 +70,6 @@ export function KnowledgeView() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   // 导入/导出端点仅回环可达,LAN 访问下隐藏入口
   const localAccess = useUIStore((s) => s.localAccess);
-  // 紧凑视口树面板收窄(与 docs 同策略),保查看器可用宽度
-  const narrow = useNarrowViewport();
 
   const load = async () => {
     setLoading(true);
@@ -165,70 +162,7 @@ export function KnowledgeView() {
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2 border-b px-3 py-2">
-        <span className="text-sm font-semibold">知识库</span>
-        {manifest && (
-          <span className="text-muted-foreground text-xs">
-            {manifest.flatDocs.length} 篇
-          </span>
-        )}
-        {/* 导入(多选)/导出:导出的是 zip,解压后可直接用「选择文件夹」导回 */}
-        {localAccess && (
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={exporting}
-              onClick={() => void onExport()}
-            >
-              <Download className="size-3.5" />
-              {exporting ? '导出中…' : '导出'}
-            </Button>
-            <Popover open={importMenuOpen} onOpenChange={setImportMenuOpen}>
-              <PopoverTrigger asChild>
-                <Button size="sm" variant="outline" disabled={importing}>
-                  <Import className="size-3.5" />
-                  {importing ? '导入中…' : '导入'}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-72 p-1">
-                <button
-                  type="button"
-                  className="hover:bg-accent flex w-full items-start gap-2 rounded-sm px-2 py-2 text-left"
-                  onClick={() => {
-                    setImportMenuOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <FileUp className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                  <span>
-                    <span className="block text-sm font-medium">选择文件…</span>
-                    <span className="text-muted-foreground block text-xs">
-                      可多选:Markdown/文本 + PDF/图片/Word
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="hover:bg-accent flex w-full items-start gap-2 rounded-sm px-2 py-2 text-left"
-                  onClick={() => {
-                    setImportMenuOpen(false);
-                    folderInputRef.current?.click();
-                  }}
-                >
-                  <FolderUp className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                  <span>
-                    <span className="block text-sm font-medium">选择文件夹…</span>
-                    <span className="text-muted-foreground block text-xs">保留目录结构,支持文本与附件</span>
-                  </span>
-                </button>
-              </PopoverContent>
-            </Popover>
-          </div>
-        )}
-      </header>
-
+    <>
       {/* 文件选择器由浏览器 File API 读取,不经过 preload,不暴露任意路径读取能力 */}
       <input
         ref={fileInputRef}
@@ -253,21 +187,93 @@ export function KnowledgeView() {
         }}
       />
 
-      <div className="flex-1 overflow-hidden p-2">
-        <ResizablePanelGroup orientation="horizontal">
-          <ResizablePanel defaultSize={narrow ? '22%' : '28%'} minSize={narrow ? '14%' : '18%'}>
-            <div className="flex h-full flex-col gap-2">
-              <div className="min-h-0 flex-1">
-                <KnowledgeTree onRefresh={() => void load()} refreshing={loading} />
-              </div>
-            </div>
-          </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel defaultSize="72%" minSize="30%">
-            <KnowledgeViewer />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </div>
-    </div>
+      <WorkspaceLayout
+        sidebarLabel="目录"
+        selectionKey={currentPath ?? ''}
+        sidebar={<KnowledgeTree onRefresh={() => void load()} refreshing={loading} />}
+        toolbar={(rail) => (
+          <WorkspaceToolbar
+            title={(
+              <>
+                知识库
+                {manifest && (
+                  <span className="text-muted-foreground ml-2 text-sm font-normal">
+                    {manifest.flatDocs.length} 篇
+                  </span>
+                )}
+              </>
+            )}
+            search={(
+              <SearchInput
+                value={searchQuery}
+                onChange={(value) => {
+                  setSearchQuery(value);
+                  // 结果列在上下文栏里,窄屏下它变成抽屉:打开才看得见,但焦点要留在搜索框才能继续输入
+                  if (value) rail.openRail({ focusPanel: false });
+                }}
+                placeholder="搜索文档…"
+                ariaLabel="搜索文档"
+              />
+            )}
+            actions={localAccess ? (
+              <>
+                {/* 导入(多选)/导出:导出的是 zip,解压后可直接用「选择文件夹」导回 */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={exporting}
+                  onClick={() => void onExport()}
+                >
+                  <Download className="size-3.5" />
+                  {exporting ? '导出中…' : '导出'}
+                </Button>
+                <Popover open={importMenuOpen} onOpenChange={setImportMenuOpen}>
+                  <PopoverTrigger asChild>
+                    <Button size="sm" variant="outline" disabled={importing}>
+                      <Import className="size-3.5" />
+                      {importing ? '导入中…' : '导入'}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-1">
+                    <button
+                      type="button"
+                      className="hover:bg-accent flex w-full items-start gap-2 rounded-sm px-2 py-2 text-left"
+                      onClick={() => {
+                        setImportMenuOpen(false);
+                        fileInputRef.current?.click();
+                      }}
+                    >
+                      <FileUp className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                      <span>
+                        <span className="block text-sm font-medium">选择文件…</span>
+                        <span className="text-muted-foreground block text-xs">
+                          可多选:Markdown/文本 + PDF/图片/Word
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hover:bg-accent flex w-full items-start gap-2 rounded-sm px-2 py-2 text-left"
+                      onClick={() => {
+                        setImportMenuOpen(false);
+                        folderInputRef.current?.click();
+                      }}
+                    >
+                      <FolderUp className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                      <span>
+                        <span className="block text-sm font-medium">选择文件夹…</span>
+                        <span className="text-muted-foreground block text-xs">保留目录结构,支持文本与附件</span>
+                      </span>
+                    </button>
+                  </PopoverContent>
+                </Popover>
+              </>
+            ) : undefined}
+          />
+        )}
+      >
+        <KnowledgeViewer />
+      </WorkspaceLayout>
+    </>
   );
 }

@@ -239,8 +239,9 @@ export function KnowledgeViewer() {
   const isFrame = doc?.kind === 'pdf' || doc?.kind === 'html';
 
   return (
-    <div className="bg-card flex h-full flex-col rounded-md border">
-      <header className="flex items-center gap-1.5 border-b px-3 py-2">
+    // 查看器就是工作区的内容区,不再自带卡片边框;头部留白与顶栏对齐
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-1.5 border-b px-4 py-2 @min-[1180px]/app:px-6">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">
           {doc?.title ?? '未选择文档'}
         </span>
@@ -379,7 +380,7 @@ export function KnowledgeViewer() {
       {/* body:按类型分流 */}
       {!doc ? (
         <div className="text-muted-foreground flex flex-1 items-center justify-center px-4 text-center text-sm">
-          选择左侧文档查看,或点左上角 + 新建笔记
+          从目录中选一篇文档查看,或点「新建笔记」新建一篇
         </div>
       ) : isFrame ? (
         <iframe src={getRawUrl(doc.path)} title={doc.title} className="flex-1 border-0" />

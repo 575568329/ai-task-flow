@@ -94,6 +94,14 @@ describe('KnowledgeTree 多视图', () => {
     });
   });
 
+  it('labels the rail header actions with visible text', () => {
+    render(<KnowledgeTree />);
+
+    // 目录栏宽度固定(常驻 264 / 抽屉 288),不再有需要省文字的窄面板
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveTextContent('刷新');
+    expect(screen.getByRole('button', { name: '新建笔记' })).toHaveTextContent('新建笔记');
+  });
+
   it('switches to version view, shows counts and groups, and remembers the choice', () => {
     render(<KnowledgeTree />);
 
@@ -119,6 +127,15 @@ describe('KnowledgeTree 多视图', () => {
 
     expect(screen.getByText('ai-task-flow')).toBeTruthy();
     expect(screen.getByText('已关联 1 / 未关联 1')).toBeTruthy();
+  });
+
+  it('marks the open document with aria-current so the drawer closes when it is tapped again', () => {
+    useKnowledgeStore.setState({ currentPath: 'a.md' });
+    render(<KnowledgeTree />);
+
+    const rowOf = (title: string) => screen.getByText(title).closest('button') as HTMLElement;
+    expect(rowOf('A 文档')).toHaveAttribute('aria-current', 'true');
+    expect(rowOf('B 文档')).not.toHaveAttribute('aria-current');
   });
 
   it('shows empty hint when no doc matches in association views', () => {

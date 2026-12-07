@@ -130,4 +130,13 @@ describe('KnowledgeViewer 编辑关联', () => {
     // 无未保存改动时按最新文件回填正文(fetchDoc 至少两次:挂载 + meta 保存后)
     expect(vi.mocked(fetchDoc).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('points to the rail actions in the empty state instead of a + button', () => {
+    useKnowledgeStore.setState({ currentPath: null });
+    render(<KnowledgeViewer />);
+
+    // 接入外壳后「新建笔记」在目录栏顶部,左上角已经没有 + 按钮
+    expect(screen.getByText('从目录中选一篇文档查看,或点「新建笔记」新建一篇')).toBeTruthy();
+    expect(screen.queryByText(/左上角 \+/)).toBeNull();
+  });
 });

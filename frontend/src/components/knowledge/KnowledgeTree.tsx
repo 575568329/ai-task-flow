@@ -1,10 +1,10 @@
 // frontend/src/components/knowledge/KnowledgeTree.tsx
-// 知识库左侧:新建笔记 + 搜索 + 标签筛选 + 视图切换(分类/版本/项目/阶段)。
+// 知识库的目录栏(上下文栏):刷新 / 新建笔记 + 标签筛选 + 视图切换(分类/版本/项目/阶段)。
+// 搜索框在视图顶栏(KnowledgeView),这里只列结果。
 // 分类视图=目录树(无筛选时)/扁平结果(有筛选时);其余视图按关联字段分组,未关联归「未关联」。
 // 树默认全收起(根节点「知识库」明显加粗),顶部提供全部展开/全部收起 + 刷新。
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Search,
   Folder,
   FolderOpen,
   FileText,
@@ -91,7 +91,6 @@ export function KnowledgeTree({ onRefresh, refreshing }: KnowledgeTreeProps) {
   const setManifest = useKnowledgeStore((s) => s.setManifest);
   const setMode = useKnowledgeStore((s) => s.setMode);
   const searchQuery = useKnowledgeStore((s) => s.searchQuery);
-  const setSearchQuery = useKnowledgeStore((s) => s.setSearchQuery);
   const selectedTags = useKnowledgeStore((s) => s.selectedTags);
   const setSelectedTags = useKnowledgeStore((s) => s.setSelectedTags);
   const getFilteredDocs = useKnowledgeStore((s) => s.getFilteredDocs);
@@ -229,13 +228,16 @@ export function KnowledgeTree({ onRefresh, refreshing }: KnowledgeTreeProps) {
   /** 扁平/分组视图共用的文档行 */
   const renderFlatDoc = (doc: KnowledgeFileNode, depth = 0): ReactNode => {
     const fav = favorites.includes(doc.path);
+    const active = currentPath === doc.path;
     return (
       <button
         type="button"
         key={doc.path}
+        // 当前文档带 aria-current:读屏能报出所在位置,窄屏抽屉也据此在重复点它时收起
+        aria-current={active ? 'true' : undefined}
         className={cn(
           'group hover:bg-accent flex w-full items-center gap-1 rounded px-1 py-1 text-left text-sm',
-          currentPath === doc.path && 'bg-accent'
+          active && 'bg-accent'
         )}
         style={{ paddingLeft: depth * 12 + 4 }}
         onClick={() => setCurrentPath(doc.path)}
@@ -364,13 +366,14 @@ export function KnowledgeTree({ onRefresh, refreshing }: KnowledgeTreeProps) {
       <ContextMenuHost key={node.path} items={buildKnowledgeNodeItems} target={node} ctx={menuCtx}>
         <button
           type="button"
+          aria-current={active ? 'true' : undefined}
           className={cn(
             'group hover:bg-accent flex w-full items-center gap-1 rounded px-1 py-1 text-left text-sm',
             active && 'bg-accent'
           )}
-        style={{ paddingLeft: depth * 12 + 20 }}
-        onClick={() => setCurrentPath(node.path)}
-      >
+          style={{ paddingLeft: depth * 12 + 20 }}
+          onClick={() => setCurrentPath(node.path)}
+        >
         <FileText className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{node.title}</span>
         {isRecentMtime(node.mtime) && (
@@ -404,39 +407,29 @@ export function KnowledgeTree({ onRefresh, refreshing }: KnowledgeTreeProps) {
   };
 
   return (
-    <div className="bg-card flex h-full flex-col rounded-md border">
-      <div className="flex flex-col gap-2 border-b p-2">
+    // 搜索框在视图顶栏(KnowledgeView):结果列在这栏里,窄屏下这栏是抽屉
+    <div className="flex h-full flex-col">
+      <div className="flex flex-col gap-2 border-b p-3">
         <div className="flex items-center gap-1.5">
-          <div className="relative flex-1">
-            <Search className="text-muted-foreground absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
-            <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="搜索文档…"
-              className="h-8 pl-7"
-            />
-          </div>
-          {/* 刷新:紧贴文件树,图标+文字,加载中旋转 */}
+          {/* 刷新 / 新建笔记:紧贴文件树。目录栏宽度固定,两个按钮都带文字 */}
           <Button
             size="sm"
             variant="outline"
             className="h-8 shrink-0 gap-1 px-2"
             onClick={onRefresh}
             disabled={refreshing}
-            title="刷新知识库"
           >
             <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
-            <span className="hidden @min-[1024px]:inline">刷新</span>
+            刷新
           </Button>
           <Button
-            size="icon"
-            variant="ghost"
-            className="text-muted-foreground size-8 shrink-0"
+            size="sm"
+            variant="outline"
+            className="h-8 shrink-0 gap-1 px-2"
             onClick={() => setShowCreate(true)}
-            aria-label="新建笔记"
-            title="新建笔记"
           >
-            <FilePlus className="size-4" />
+            <FilePlus className="size-3.5" />
+            新建笔记
           </Button>
         </div>
         {manifest.tags.length > 0 && (

@@ -8,12 +8,6 @@ import { worklogApi } from '@/api/worklog';
 import { toast } from '@/components/ui/toaster';
 import { KnowledgeView } from '../KnowledgeView';
 
-vi.mock('@/components/ui/resizable', () => ({
-  ResizablePanelGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  ResizablePanel: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  ResizableHandle: () => <div data-testid="handle" />,
-}));
-
 vi.mock('@/components/knowledge/KnowledgeTree', () => ({
   KnowledgeTree: () => <div data-testid="tree" />,
 }));
@@ -36,8 +30,6 @@ vi.mock('@/stores/uiStore', () => ({
   useUIStore: <T,>(selector: (state: { localAccess: boolean }) => T): T =>
     selector({ localAccess: true }),
 }));
-
-vi.mock('@/hooks/useNarrowViewport', () => ({ useNarrowViewport: () => false }));
 
 vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
