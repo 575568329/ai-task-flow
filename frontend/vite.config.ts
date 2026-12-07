@@ -71,9 +71,9 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
-    // monorepo 强制 react/react-dom 单一解析到 frontend 的 19。
-    // 根 node_modules 有 react 18(extension 用),radix/dnd-kit 的 peer 被 npm hoist 到根 18;
-    // 不加 dedupe 会让 vite 解析出两个 React 实例,触发 "Function components cannot be given refs" 警告
+    // monorepo 各 workspace 的 react 统一为 19 后,根 node_modules 只有一份。
+    // dedupe 保留为兜底:一旦某个目录下再出现嵌套副本,仍强制解析到同一份,
+    // 避免两个 React 实例触发 "Function components cannot be given refs" 警告
     dedupe: ['react', 'react-dom'],
   },
   build: {

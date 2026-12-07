@@ -35,3 +35,22 @@ Object.defineProperties(HTMLElement.prototype, {
 
 // jsdom 没有 Element.scrollTo,虚拟列表 useEffect 内调用会抛 TypeError。
 Element.prototype.scrollTo = () => {};
+
+// jsdom 没有 matchMedia:主题初始值跟随系统偏好(uiStore 模块加载时就会读),
+// 缺了直接抛 TypeError,只能靠把 store 整个打桩绕开。统一给一个"任何查询都不匹配"的实现,
+// 需要特定主题的用例直接改 store 状态。
+Object.defineProperty(window, 'matchMedia', {
+  writable: true,
+  configurable: true,
+  value: (query: string): MediaQueryList =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList,
+});
