@@ -14,21 +14,6 @@ vi.mock('@/components/common/MessageContent', () => ({
   ),
 }));
 
-vi.mock('@/components/ui/sheet', () => ({
-  Sheet: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div>{children}</div> : null),
-  SheetContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetDescription: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-}));
-
-// 阶段多选走 framer-motion,同样会解析到根 react@18;测试不关心下拉交互,给纯展示替身。
-vi.mock('@/components/ui/multi-select', () => ({
-  MultiSelect: ({ placeholder }: { placeholder?: string }) => (
-    <div data-testid="stage-multi-select">{placeholder}</div>
-  ),
-}));
-
 vi.mock('@/api/conclusion', () => ({
   conclusionApi: {
     list: vi.fn(),
@@ -102,8 +87,7 @@ describe('ConclusionView search freshness', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<ConclusionView />);
-    // 默认不加载全部:先显式选择「全部」才会渲染卡片列表
-    fireEvent.click(await screen.findByText('全部'));
+    // 默认落在「全部」,卡片直接可见
     await screen.findByText('卡片A');
 
     const input = screen.getByPlaceholderText('搜索标题/历史结论…');

@@ -10,8 +10,8 @@ import { ConclusionProjectList } from './ConclusionProjectList';
 import { ConclusionCardItem } from './ConclusionCardItem';
 import { ConclusionForm, type ConclusionFormValue } from './ConclusionForm';
 import { ConclusionMetaForm, type ConclusionMetaValue } from './ConclusionMetaForm';
-import { WorkStageMultiSelect } from '@/components/common/WorkStageMultiSelect';
 import { SearchInput } from '@/components/common/SearchInput';
+import { FilterPopover } from '@/components/common/FilterPopover';
 import { WorkspaceLayout, WorkspaceSidebar, WorkspaceToolbar } from '@/components/layout/WorkspaceLayout';
 import type { StageFilter } from '@/lib/workStage';
 import {
@@ -20,6 +20,7 @@ import {
   filterConclusionsByStage,
   type ConclusionSelection,
 } from './searchFilter';
+import { ConclusionEmptyState, resolveConclusionEmptyKind } from './ConclusionEmptyState';
 
 const errMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -67,8 +68,9 @@ function mapCardNames(card: ConclusionSummary, names: Map<string, string>): Conc
 export function ConclusionView() {
   const [cards, setCards] = useState<ConclusionSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  // 默认不加载全部:数据量大时一次性渲染所有卡片会卡,先让用户选项目或搜索
-  const [selection, setSelection] = useState<ConclusionSelection | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // 默认落在「全部」:卡片折叠态很轻,一次渲染全部不卡;要缩小范围在左侧选分组或搜索
+  const [selection, setSelection] = useState<ConclusionSelection>({ type: 'all' });
   const [keyword, setKeyword] = useState('');
   const [stageFilter, setStageFilter] = useState<StageFilter>([]);
   const [relatedFilter, setRelatedFilter] = useState('');
@@ -109,8 +111,11 @@ export function ConclusionView() {
       const res = await conclusionApi.list();
       if (current !== seq.current) return;
       setCards(res.conclusions);
+      setLoadFailed(false);
     } catch {
       toast.error('结论卡加载失败，请确认后端已启动');
+      // 拉取失败保留现有卡片;空态文案据此切换(不误导为「还没有结论」)
+      if (current === seq.current) setLoadFailed(true);
     } finally {
       if (current === seq.current) setLoading(false);
     }
@@ -161,7 +166,6 @@ export function ConclusionView() {
         relatedFilter,
       );
     }
-    if (!selection) return [];
     return filterConclusionsByRelatedProject(
       filterConclusionsByStage(filterConclusions(displayCards, selection), stageFilter),
       relatedFilter,
@@ -303,8 +307,25 @@ export function ConclusionView() {
     return <div className="text-muted-foreground flex h-full items-center justify-center text-sm">加载结论卡…</div>;
   }
 
+  const filtersActive = stageFilter.length > 0 || !!relatedFilter;
+  const clearFilters = () => {
+    setStageFilter([]);
+    setRelatedFilter('');
+  };
+  // 有关键词就算「在搜索」:防抖等待期间空态也要立刻对得上输入框(能直接清除搜索)
+  const emptyKind = resolveConclusionEmptyKind({
+    formOpen: form !== null,
+    visibleCount: visible.length,
+    loadFailed,
+    cardCount: cards.length,
+    searching: keyword.trim().length > 0,
+    hasFilters: filtersActive,
+  });
+
   return (
     <WorkspaceLayout
+      sidebarLabel="项目分组"
+      selectionKey={JSON.stringify(selection)}
       sidebar={(
         <WorkspaceSidebar
           title="结论"
@@ -335,31 +356,20 @@ export function ConclusionView() {
           title={
             searchResults
               ? `搜索结果 · ${searchResults.length}`
-              : selection
+              : visible.length > 0
                 ? `${visible.length} 张结论卡`
                 : '结论'
           }
           actions={(
             <>
-              {relatedProjectOptions.length > 0 && (
-                <select
-                  aria-label="按关联项目筛选结论卡"
-                  title="只看关联了指定项目的结论卡"
-                  value={relatedFilter}
-                  onChange={(e) => setRelatedFilter(e.target.value)}
-                  className="border-input bg-background h-8 shrink-0 rounded-md border px-2 text-xs"
-                >
-                  <option value="">全部关联项目</option>
-                  {relatedProjectOptions.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              )}
-              <WorkStageMultiSelect
-                value={stageFilter}
-                onChange={setStageFilter}
-                ariaLabel="按阶段筛选结论卡"
-                className="w-36"
+              <FilterPopover
+                noun="结论"
+                value={{ relatedProject: relatedFilter, stage: stageFilter }}
+                onChange={(next) => {
+                  setRelatedFilter(next.relatedProject ?? '');
+                  setStageFilter(next.stage);
+                }}
+                relatedProjectOptions={relatedProjectOptions}
               />
               <Button
                 size="sm"
@@ -393,27 +403,19 @@ export function ConclusionView() {
           />
         )}
 
-        {visible.length === 0 && !form && (
-          !selection && !searchResults ? (
-            <div className="text-muted-foreground py-12 text-center text-sm">
-              <p>数据量较大，默认不加载全部。请在左侧选择项目，或搜索标题/结论。</p>
-              <p className="text-muted-foreground mt-2 text-xs">
-                结论卡按会话归档，路径只用于展示；按项目路径归属的是工作记录。
-              </p>
-            </div>
-          ) : (
-            <div className="text-muted-foreground rounded-lg border border-dashed p-6 text-sm leading-relaxed">
-              <p className="font-medium">还没有结论卡。</p>
-              <p className="mt-2">让 AI 记录时，可以直接说：</p>
-              <pre className="bg-muted mt-2 rounded p-2 text-xs whitespace-pre-wrap">
-                {`把刚才的结论记到 ai-task-flow，项目 ${projects[0] ?? '<项目名>'}：
-结论、关键数据、待办、涉及文件`}
-              </pre>
-              <p className="text-muted-foreground mt-2 text-xs">
-                结论卡按会话归档，路径只用于展示；按项目路径归属的是工作记录。
-              </p>
-            </div>
-          )
+        {emptyKind && (
+          <ConclusionEmptyState
+            kind={emptyKind}
+            hasKeyword={keyword.trim().length > 0}
+            hasFilters={filtersActive}
+            actions={{
+              create: () => setForm({ mode: 'create' }),
+              clearSearch: () => setKeyword(''),
+              clearFilters,
+              showAll: () => setSelection({ type: 'all' }),
+              retry: () => void refresh(),
+            }}
+          />
         )}
 
         {visible.map((summary) => {

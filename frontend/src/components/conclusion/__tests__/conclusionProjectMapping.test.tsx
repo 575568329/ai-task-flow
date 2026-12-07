@@ -26,12 +26,8 @@ vi.mock('@/components/ui/sheet', () => ({
   SheetDescription: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// 阶段多选走 framer-motion,会解析到根 react@18;测试不关心下拉交互。
-vi.mock('@/components/ui/multi-select', () => ({
-  MultiSelect: ({ placeholder }: { placeholder?: string }) => (
-    <div data-testid="stage-multi-select">{placeholder}</div>
-  ),
-}));
+// 筛选弹层用轻量替身:只验证「打开 → 改条件 → 关闭」的接线
+vi.mock('@/components/ui/popover', async () => (await import('@/test/stubPopover')).stubPopover);
 
 vi.mock('@/api/conclusion', () => ({
   conclusionApi: {
@@ -144,7 +140,7 @@ describe('ConclusionView project mapping', () => {
     expect(within(card).getByRole('button', { name: '遗留关联' })).toBeTruthy();
   });
 
-  it('should filter cards by related project dropdown', async () => {
+  it('should filter cards by the related project filter', async () => {
     vi.mocked(conclusionApi.list).mockResolvedValue({
       conclusions: [
         summary({ id: 'c_1', title: '关联卡', relatedProjects: ['题库'], relatedProjectIds: ['p_2'] }),
@@ -154,17 +150,20 @@ describe('ConclusionView project mapping', () => {
     vi.mocked(worklogApi.getTree).mockResolvedValue(treeWith());
 
     render(<ConclusionView />);
-    fireEvent.click(await screen.findByText('全部'));
     await screen.findByText('关联卡');
     expect(screen.getByText('普通卡')).toBeTruthy();
+    // 筛选项都在「筛选」弹层里,顶栏不再平铺下拉
+    expect(screen.queryByLabelText('按关联项目筛选')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('按关联项目筛选结论卡'), { target: { value: '题库' } });
+    fireEvent.click(screen.getByRole('button', { name: /^筛选结论/ }));
+    const filters = screen.getByRole('dialog');
+    fireEvent.change(within(filters).getByLabelText('按关联项目筛选'), { target: { value: '题库' } });
 
     expect(screen.getByText('关联卡')).toBeTruthy();
     expect(screen.queryByText('普通卡')).toBeNull();
 
     // 切回「全部关联项目」恢复不过滤
-    fireEvent.change(screen.getByLabelText('按关联项目筛选结论卡'), { target: { value: '' } });
+    fireEvent.change(within(filters).getByLabelText('按关联项目筛选'), { target: { value: '' } });
     expect(screen.getByText('普通卡')).toBeTruthy();
   });
 
@@ -207,7 +206,8 @@ describe('ConclusionView project mapping', () => {
 
     fireEvent.click(within(cardOf('关联卡')).getByRole('button', { name: '题库' }));
 
-    expect((screen.getByLabelText('按关联项目筛选结论卡') as HTMLSelectElement).value).toBe('题库');
+    // 筛选值落在弹层里(未打开时不可见),顶栏按钮上的数量说明它已生效
+    expect(screen.getByRole('button', { name: /^筛选结论/ })).toHaveTextContent('1');
     expect(screen.getByText('关联卡')).toBeTruthy();
     expect(screen.queryByText('普通卡')).toBeNull();
   });
@@ -284,7 +284,8 @@ describe('ConclusionView project mapping', () => {
     vi.mocked(conclusionApi.create).mockResolvedValue({ id: 'c_new', rev: 1, path: 'c_new' });
 
     render(<ConclusionView />);
-    fireEvent.click(await screen.findByText('新建结论'));
+    // 没有卡片时顶栏与空态里各有一个「新建结论」,点顶栏那个
+    fireEvent.click((await screen.findAllByText('新建结论'))[0]);
     fireEvent.change(screen.getByPlaceholderText('关联项目（逗号分隔）'), {
       target: { value: '题库, 资源加工' },
     });

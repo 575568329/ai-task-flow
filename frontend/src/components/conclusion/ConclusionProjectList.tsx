@@ -6,21 +6,22 @@ import { groupConclusions, type ConclusionSelection } from './searchFilter';
 
 interface Props {
   cards: ConclusionSummary[];
-  /** null = 尚未选择(默认不加载全部) */
-  selection: ConclusionSelection | null;
+  /** 当前分组(页面默认落在「全部」) */
+  selection: ConclusionSelection;
   onSelect: (selection: ConclusionSelection) => void;
 }
 
 export function ConclusionProjectList({ cards, selection, onSelect }: Props) {
   const grouped = groupConclusions(cards);
   const isActive = (target: ConclusionSelection) => {
-    if (!selection) return false;
     if (target.type !== selection.type) return false;
     if (target.type === 'project' && selection.type === 'project') {
       return target.project === selection.project;
     }
     return true;
   };
+  // 当前分组带 aria-current:读屏能报出所在位置,窄屏抽屉也据此在重复点它时收起
+  const currentOf = (target: ConclusionSelection) => (isActive(target) ? 'true' : undefined);
 
   return (
     <div className="space-y-1">
@@ -28,6 +29,7 @@ export function ConclusionProjectList({ cards, selection, onSelect }: Props) {
         variant={isActive({ type: 'all' }) ? 'secondary' : 'ghost'}
         size="sm"
         className="w-full justify-start gap-2"
+        aria-current={currentOf({ type: 'all' })}
         onClick={() => onSelect({ type: 'all' })}
       >
         全部
@@ -40,6 +42,7 @@ export function ConclusionProjectList({ cards, selection, onSelect }: Props) {
           variant={isActive({ type: 'project', project: project.name }) ? 'secondary' : 'ghost'}
           size="sm"
           className="w-full justify-start gap-2"
+          aria-current={currentOf({ type: 'project', project: project.name })}
           onClick={() => onSelect({ type: 'project', project: project.name })}
         >
           <Folder className="size-3.5 shrink-0" />
@@ -53,6 +56,7 @@ export function ConclusionProjectList({ cards, selection, onSelect }: Props) {
           variant={isActive({ type: 'personal' }) ? 'secondary' : 'ghost'}
           size="sm"
           className={cn('w-full justify-start gap-2')}
+          aria-current={currentOf({ type: 'personal' })}
           onClick={() => onSelect({ type: 'personal' })}
         >
           <User className="size-3.5 shrink-0" />
