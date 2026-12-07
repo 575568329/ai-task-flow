@@ -38,6 +38,9 @@ body[data-scroll-locked] [data-floating-chat] {
   --secondary-foreground: oklch(0.208 0.042 265);
   --muted: oklch(0.968 0.007 247);
   --muted-foreground: oklch(0.554 0.016 285);
+  /* 落在弱化底色(--muted / --accent)上的次要文字:选中行计数、当前项的元信息。
+     上一档在这种底色上只有 4.36:1;这一档同色相同彩度、明度更低,为 5.4:1 */
+  --muted-foreground-strong: oklch(0.502 0.016 285);
   --accent: oklch(0.968 0.007 247);
   --accent-foreground: oklch(0.208 0.042 265);
   --destructive: oklch(0.577 0.245 27.325);
@@ -51,8 +54,9 @@ body[data-scroll-locked] [data-floating-chat] {
   --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: oklch(0.984 0.003 247);
   --sidebar-foreground: oklch(0.129 0.016 282);
-  --sidebar-primary: oklch(0.208 0.042 265);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247);
+  /* 导航当前项与主按钮用同一个强调色:明暗两套都只保留一个强调色 */
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: oklch(0.968 0.007 247);
   --sidebar-accent-foreground: oklch(0.208 0.042 265);
   --sidebar-border: oklch(0.929 0.013 255);
@@ -73,6 +77,8 @@ body[data-scroll-locked] [data-floating-chat] {
   --secondary-foreground: oklch(0.984 0.003 247);
   --muted: oklch(0.279 0.041 260);
   --muted-foreground: oklch(0.704 0.04 256.1);
+  /* 暗色下常规次要文字在弱化底色上已有 5.5:1,这一档不需要再提亮 */
+  --muted-foreground-strong: var(--muted-foreground);
   --accent: oklch(0.279 0.041 260);
   --accent-foreground: oklch(0.984 0.003 247);
   --destructive: oklch(0.704 0.191 22.216);
@@ -86,8 +92,8 @@ body[data-scroll-locked] [data-floating-chat] {
   --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: oklch(0.208 0.042 265);
   --sidebar-foreground: oklch(0.984 0.003 247);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: oklch(0.279 0.041 260);
   --sidebar-accent-foreground: oklch(0.984 0.003 247);
   --sidebar-border: oklch(1 0 0 / 10%);
@@ -107,6 +113,7 @@ body[data-scroll-locked] [data-floating-chat] {
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-muted-foreground-strong: var(--muted-foreground-strong);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -164,6 +171,44 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+/* ============ 工作区外壳：上下文栏的抽屉形态 ============
+ * 断点按应用根容器的宽度判定（App.tsx 的 @container/app）：
+ * ≥980 时上下文栏常驻，尺寸由组件上的工具类决定；
+ * <980 时变成抽屉，盖在内容上，由顶栏最左的按钮开合，开合状态写在 data-open 上。
+ * 注意 visibility 不能带时长：若让它参与过渡，打开后的第一帧仍是 hidden，
+ * 这一拍把焦点移进抽屉会失效。所以打开时瞬时可见，收起时等滑出屏幕之后再隐藏。
+ */
+@container app (max-width: 979px) {
+  .workspace-rail {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    width: 18rem;
+    border-right-width: 0;
+    @apply shadow-lg;
+    transition:
+      translate 200ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s linear 200ms;
+  }
+  .workspace-rail[data-open='true'] {
+    visibility: visible;
+    translate: 0;
+    transition:
+      translate 200ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s;
+  }
+  .workspace-rail[data-open='false'] {
+    visibility: hidden;
+    /* 多挪 24px，把投影也带出可视范围 */
+    translate: calc(-100% - 24px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .workspace-rail {
+      transition: none;
+    }
+  }
 }
 
 /* ============ React Flow 思维导图主题（OKLCH，映射到 shadcn token） ============

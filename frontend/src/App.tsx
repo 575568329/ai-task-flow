@@ -9,7 +9,7 @@ import { WorklogView } from '@/components/views/WorklogView';
 import { ConclusionView } from '@/components/views/ConclusionView';
 import { KnowledgeView } from '@/components/views/KnowledgeView';
 import { MindmapView } from '@/components/views/MindmapView';
-import { SettingsDialog } from '@/components/SettingsDialog';
+import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toaster } from '@/components/ui/toaster';
 import { ImagePreviewOverlay } from '@/components/ui/image-preview';
 import { useUIStore } from '@/stores/uiStore';
@@ -47,15 +47,18 @@ function App() {
   }, [activeView, viewControls]);
 
   return (
-    <div className="bg-background text-foreground flex h-screen overflow-hidden">
+    // @container/app:导航栏与各视图的上下文栏按"应用根容器"的宽度切换形态。
+    // 浏览器窗口、uTools 主窗(802)、独立窗口拖窄都以它为准,视口断点在嵌入场景下会误判
+    <div className="@container/app bg-background text-foreground flex h-screen overflow-hidden">
       <SidebarNav
         activeView={activeView}
         onViewChange={setActiveView}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       {/* @container:内部视图按"实际内容宽"做紧凑/宽敞降级(容器查询),
-          独立窗口拖窄、uTools 主窗 802 都按 main 实宽触发,视口断点会误判 */}
-      <main className="@container flex-1 overflow-hidden">
+          独立窗口拖窄、uTools 主窗 802 都按 main 实宽触发,视口断点会误判。
+          relative:提示条相对内容区定位 */}
+      <main className="@container relative flex-1 overflow-hidden">
         <motion.div animate={viewControls} className="h-full">
           {/* keep-alive:全部挂载,用 hidden 切换,保留各视图内部状态 */}
           {(Object.keys(VIEWS) as ViewKey[]).map((key) => {
@@ -67,9 +70,10 @@ function App() {
             );
           })}
         </motion.div>
+        {/* 提示条贴内容区底部居中:放在视图容器外,不跟着视图切换一起淡入淡出 */}
+        <Toaster />
       </main>
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} initialTab={settingsTab ?? undefined} />
-      <Toaster />
+      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} initialTab={settingsTab ?? undefined} />
       <ImagePreviewOverlay />
     </div>
   );

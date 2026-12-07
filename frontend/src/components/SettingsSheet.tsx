@@ -1,19 +1,10 @@
-// frontend/src/components/SettingsDialog.tsx
-// 设置弹窗(Tab 式):模型配置 / 存储管理 / MCP 挂载 / 快捷键。
-// 侧栏"设置"入口打开本弹窗。各 Tab 用按钮+state 切换(无 Radix Tabs,Tab 少不引依赖)。
-import { useState, useEffect } from 'react';
+// frontend/src/components/SettingsSheet.tsx
+// 设置侧滑面板(按组分栏):模型配置 / Claude 配置 / 存储与备份 / 关于与隐私。
+// 侧栏「设置」入口打开。从右侧滑入,不遮挡正在看的页面;各组用按钮 + state 切换(组少,不引 Tabs 依赖)。
+import { useEffect, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Database, SlidersHorizontal, Layers, Info } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { isMarketBuild } from '@/lib/appMode';
 import { LlmConfigPanel } from './LlmConfigPanel';
@@ -23,10 +14,10 @@ import { AboutPanel } from './AboutPanel';
 
 type SettingsTab = 'llm' | 'claude-profile' | 'storage' | 'about';
 
-interface SettingsDialogProps {
+interface SettingsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 初始打开的 tab(可选)。string 以便 uiStore 传递。 */
+  /** 初始打开的分组(可选)。string 以便 uiStore 传递。 */
   initialTab?: string;
 }
 
@@ -39,8 +30,8 @@ interface TabDef {
 const TABS: TabDef[] = [
   { key: 'llm', label: '模型配置', icon: SlidersHorizontal },
   { key: 'claude-profile', label: 'Claude 配置', icon: Layers },
-  { key: 'storage', label: '存储管理', icon: Database },
-  { key: 'about', label: '关于 / 隐私', icon: Info },
+  { key: 'storage', label: '存储与备份', icon: Database },
+  { key: 'about', label: '关于与隐私', icon: Info },
 ];
 
 /** 市场版隐藏 Claude 配置切换:它会读写用户 ~/.claude/settings.json,与工作记录无关 */
@@ -48,7 +39,7 @@ function visibleTabs(): TabDef[] {
   return isMarketBuild() ? TABS.filter((tab) => tab.key !== 'claude-profile') : TABS;
 }
 
-export function SettingsDialog({ open, onOpenChange, initialTab }: SettingsDialogProps) {
+export function SettingsSheet({ open, onOpenChange, initialTab }: SettingsSheetProps) {
   const tabs = visibleTabs();
   const fallbackTab: SettingsTab = tabs[0]?.key ?? 'about';
   const resolveTab = (candidate?: string): SettingsTab => {
@@ -57,29 +48,30 @@ export function SettingsDialog({ open, onOpenChange, initialTab }: SettingsDialo
   };
   const [tab, setTab] = useState<SettingsTab>(resolveTab(initialTab));
 
-  // 每次打开时按 initialTab 重置(支持外部指定跳转 tab;不可见的 tab 回退到第一个)
+  // 每次打开时按 initialTab 重置(支持外部指定跳到某一组;不可见的组回退到第一个)
   useEffect(() => {
     if (open) setTab(resolveTab(initialTab));
   }, [open, initialTab]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>设置</DialogTitle>
-          <DialogDescription>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-3/4 gap-0 overflow-y-auto p-6 sm:max-w-[520px]">
+        <SheetHeader className="pr-10">
+          <SheetTitle className="text-xl">设置</SheetTitle>
+          <SheetDescription>
             {isMarketBuild()
               ? '配置 LLM 模型、管理本地存储。MCP 工具说明见工作记录页「AI 使用指南」。'
               : '配置 LLM 模型、切换 Claude Code 多套配置、管理本地存储。MCP 工具说明见工作记录页「AI 使用指南」。'}
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
-        {/* Tab 切换条(按钮实现,无 Tabs 依赖) */}
-        <div className="flex gap-1 border-b">
+        {/* 分组切换条 */}
+        <div className="mt-4 flex gap-1 border-b">
           {tabs.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
               type="button"
+              aria-pressed={tab === key}
               onClick={() => setTab(key)}
               className={cn(
                 'flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
@@ -94,35 +86,18 @@ export function SettingsDialog({ open, onOpenChange, initialTab }: SettingsDialo
           ))}
         </div>
 
-        {/* 当前 Tab 内容:AnimatePresence mode="wait" 切换时旧淡出→新淡入(切走卸载,与原条件渲染一致) */}
-        <div className="max-h-[60vh] overflow-y-auto px-1">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={tab}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-            >
-              {tab === 'llm' ? (
-                <LlmConfigPanel />
-              ) : tab === 'claude-profile' ? (
-                <ClaudeProfilePanel />
-              ) : tab === 'storage' ? (
-                <StoragePanel />
-              ) : (
-                <AboutPanel />
-              )}
-            </motion.div>
-          </AnimatePresence>
+        <div className="py-4">
+          {tab === 'llm' ? (
+            <LlmConfigPanel />
+          ) : tab === 'claude-profile' ? (
+            <ClaudeProfilePanel />
+          ) : tab === 'storage' ? (
+            <StoragePanel />
+          ) : (
+            <AboutPanel />
+          )}
         </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            关闭
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

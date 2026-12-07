@@ -1,6 +1,6 @@
 // frontend/src/components/StoragePanel.tsx
-// 设置弹窗的一个 Tab:存储管理。展示各类别占用,按类别清理(仅 clearable),刷新后回写 storageWarn。
-// 从原 StorageManager 抽出(去掉 Dialog 外壳,由 SettingsDialog 提供);修正 button→Button 大小写。
+// 设置面板的一个分组:存储与备份。展示各类别占用,按类别清理(仅 clearable),刷新后回写 storageWarn。
+// 从原 StorageManager 抽出(去掉弹窗外壳,由 SettingsSheet 提供);修正 button→Button 大小写。
 import { useEffect, useState } from 'react';
 import { Loader2, Trash2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
