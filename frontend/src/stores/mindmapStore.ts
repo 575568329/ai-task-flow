@@ -17,6 +17,8 @@ import { mindmapApi } from '@/api/mindmap';
 
 export type MindmapSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
+const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** 画布草稿：keep-alive 卸载画布时暂存编辑态，切回重建（不丢未保存编辑） */
 export interface MindmapDraft {
   nodes: MindmapFlowNode[];
@@ -42,7 +44,13 @@ interface MindmapState {
   createDoc: (title?: string) => Promise<string | null>;
   openDoc: (id: string) => Promise<void>;
   closeDoc: () => void;
-  deleteDoc: (id: string) => Promise<void>;
+  /**
+   * 后端是硬删:先取整份文档作快照再删,返回快照供调用方提供「撤销」。
+   * 取不到快照就不删(删了无法恢复);删除失败返回 null
+   */
+  deleteDoc: (id: string) => Promise<MindmapDocDTO | null>;
+  /** 撤销删除:按快照重建(后端没有恢复接口,所以是新 id、创建时间重置)。失败抛错,由调用方说明 */
+  restoreDoc: (snapshot: MindmapDocDTO) => Promise<string>;
   duplicateDoc: (id: string) => Promise<string | null>;
   renameCurrent: (title: string) => Promise<void>;
 
@@ -107,15 +115,39 @@ export const useMindmapStore = create<MindmapState>((set, get) => ({
 
   deleteDoc: async (id) => {
     try {
+      // 列表里的 meta 不含节点和连线,撤销要靠整份文档,删之前单独取一次
+      const snapshot = await mindmapApi.get(id);
       await mindmapApi.remove(id);
       set((s) => ({
         list: s.list.filter((m) => m.id !== id),
         current: s.current?.id === id ? null : s.current,
         draft: s.current?.id === id ? null : s.draft,
       }));
+      return snapshot;
     } catch {
       /* http toast */
+      return null;
     }
+  },
+
+  restoreDoc: async (snapshot) => {
+    // 静默请求:撤销失败要连同「没有恢复」一起说明,不能只留一条讲接口错误的提示
+    const shell = await mindmapApi.create({ title: snapshot.title, docMode: snapshot.docMode }, true);
+    try {
+      await mindmapApi.update(
+        shell.id,
+        { nodes: snapshot.nodes, edges: snapshot.edges, viewport: snapshot.viewport },
+        true,
+      );
+    } catch (error) {
+      // 只建出一张空图会被当成「恢复成功」:撤掉它再报错。清理也失败时把两件事一起说
+      const leftover = await mindmapApi
+        .remove(shell.id, true)
+        .then(() => '', (cleanupError: unknown) => `；残留的空图没能清理：${describeError(cleanupError)}`);
+      throw new Error(`${describeError(error)}${leftover}`);
+    }
+    await get().fetchList();
+    return shell.id;
   },
 
   duplicateDoc: async (id) => {

@@ -46,6 +46,7 @@ import { LinkNode } from './LinkNode';
 import { BranchEdge, type MindmapRFEdge } from './BranchEdge';
 import { MindmapEditorContext, type MindmapEditorContextValue } from './mindmapContext';
 import { getLayoutedElements } from './layout';
+import { hasPersistedChange } from './hasPersistedChange';
 import { useMindmapActions } from './useMindmapActions';
 import { useCanvasActions, isTreeDocument, normalizeEdgeHandles } from './useCanvasActions';
 import { useAlignmentSnap } from './useAlignmentSnap';
@@ -179,6 +180,8 @@ function EditorCanvas() {
     (changes: NodeChange[]) => {
       const enhanced = enhanceChanges(changes);
       setNodes((nds) => applyNodeChanges(enhanced, nds) as MindmapRFNode[]);
+      // 首次测量尺寸、选中节点都会走到这里:不是编辑,不标脏
+      if (!hasPersistedChange(changes)) return;
       markDirty();
       triggerSave();
     },
@@ -188,6 +191,7 @@ function EditorCanvas() {
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
       setEdges((eds) => applyEdgeChanges(changes, eds) as MindmapRFEdge[]);
+      if (!hasPersistedChange(changes)) return;
       markDirty();
       triggerSave();
     },
