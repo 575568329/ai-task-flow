@@ -1,0 +1,2669 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 工作记录 · 交互重设计原型</title>
+<!--
+  AI 工作记录（ai-task-flow）交互重设计 · 可交互原型
+  - 演示数据内置，不连接后端；所有状态变化都在本页内存里完成。
+  - 设计 token 与 design-system/ai-task-flow.md 一致（由 frontend/src/index.css 的 OKLCH 值换算）。
+  - 页面顶部的「原型控制」条不属于产品设计，只用于切换场景与视口。
+-->
+<style>
+/* ===== 1. 设计 token（与 design-system/ai-task-flow.md 一致） ===== */
+:root,
+.aw {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+  --background: #ffffff; --foreground: #06060d; --card: #ffffff; --card-foreground: #06060d;
+  --popover: #ffffff; --popover-foreground: #06060d;
+  --primary: #0e172b; --primary-foreground: #f8fafc;
+  --secondary: #f1f5f9; --secondary-foreground: #0e172b;
+  --muted: #f1f5f9; --muted-foreground: #71727c; --muted-foreground-strong: #62636c;
+  --accent: #f1f5f9; --accent-foreground: #0e172b;
+  --destructive: #e7000b; --border: #e2e8f0; --input: #e2e8f0; --ring: #90a1b9;
+  --sidebar: #f8fafc; --sidebar-foreground: #06060d; --sidebar-primary: #0e172b; --sidebar-primary-foreground: #f8fafc;
+  --sidebar-accent: #f1f5f9; --sidebar-accent-foreground: #0e172b; --sidebar-border: #e2e8f0;
+  --chart-1: #f54900; --chart-2: #009689; --chart-3: #104e64; --chart-4: #ffb900; --chart-5: #fe9a00;
+  --stage-req: #0ea5e9; --stage-design: #8b5cf6; --stage-dev: #3b82f6; --stage-self-test: #f59e0b;
+  --stage-review: #d946ef; --stage-coverage: #10b981; --stage-release: #f97316; --stage-retro: #64748b;
+  --diff-add: #047857; --diff-del: #b91c1c; --diff-add-bg: #10b9811a; --diff-del-bg: #ef44441a;
+  --scrim: #06060d66;
+  --shadow-md: 0 4px 16px #06060d14, 0 2px 6px #06060d0a;
+  --shadow-lg: 0 16px 48px #06060d24, 0 4px 12px #06060d14;
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
+  --dur: 150ms; --dur-enter: 200ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --nav-w: 208px; --ctx-w: 264px;
+}
+html[data-theme="dark"],
+.aw[data-theme="dark"] {
+  --background: #06060d; --foreground: #f8fafc; --card: #0e172b; --card-foreground: #f8fafc;
+  --popover: #0e172b; --popover-foreground: #f8fafc;
+  --primary: #e2e8f0; --primary-foreground: #0e172b;
+  --secondary: #1d293d; --secondary-foreground: #f8fafc;
+  --muted: #1d293d; --muted-foreground: #90a1b9; --muted-foreground-strong: #90a1b9;
+  --accent: #1d293d; --accent-foreground: #f8fafc;
+  --destructive: #ff6467; --border: #ffffff1a; --input: #ffffff26; --ring: #71717b;
+  --sidebar: #0e172b; --sidebar-foreground: #f8fafc; --sidebar-primary: #e2e8f0; --sidebar-primary-foreground: #0e172b;
+  --sidebar-accent: #1d293d; --sidebar-accent-foreground: #f8fafc; --sidebar-border: #ffffff1a;
+  --chart-1: #1447e6; --chart-2: #00bc7d; --chart-3: #fe9a00; --chart-4: #ad46ff; --chart-5: #ff2056;
+  --diff-add: #6ee7b7; --diff-del: #fca5a5; --diff-add-bg: #10b98126; --diff-del-bg: #ef444426;
+  --scrim: #06060d99;
+  --shadow-md: 0 4px 16px #06060d66, 0 2px 6px #06060d40;
+  --shadow-lg: 0 16px 48px #06060d80, 0 4px 12px #06060d66;
+}
+
+/* ===== 2. 基础 ===== */
+html, body { height: 100%; }
+body {
+  margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  background: var(--background); color: var(--foreground);
+  font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+/* 主题切换与状态变化时颜色平滑过渡；各组件自己的 transition 声明会覆盖这一条 */
+.aw, .aw * { transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+/* 主题切换瞬间完成：color 是继承属性，带过渡切换会沿 DOM 逐层传递，深层文字在新底色上停留旧色 */
+.aw-switching-theme, .aw-switching-theme * { transition: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* 原型控制条（不属于产品界面） */
+.proto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 32px; padding: 4px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); font-size: 12px; color: var(--muted-foreground); }
+.proto strong { font-weight: 500; color: var(--foreground); }
+.proto-group { display: inline-flex; align-items: center; gap: 6px; }
+.proto-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.proto-seg button { padding: 2px 10px; letter-spacing: 0.01em; }
+.proto-seg button + button { border-left: 1px solid var(--border); }
+.proto-seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+.proto-seg button:hover:not([aria-pressed="true"]) { background: var(--accent); color: var(--accent-foreground); }
+
+/* ===== 3. 应用外壳：所有视图共用一套「导航 / 上下文栏 / 内容」 ===== */
+.aw {
+  position: relative; overflow: hidden; container: aw / inline-size;
+  display: flex; flex-direction: column;
+  background: var(--background); color: var(--foreground);
+  font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
+}
+.aw[data-width="802"] { width: 802px; max-width: 100%; margin: 0 auto; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.aw-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+
+/* 导航栏：宽屏带文字，窄于 1180 收成图标栏，把宽度让给内容 */
+.aw-nav { display: flex; flex-direction: column; gap: 16px; padding: 12px 16px; background: var(--sidebar); color: var(--sidebar-foreground); border-right: 1px solid var(--sidebar-border); }
+.aw-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.aw-brand-mark { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground); flex: none; }
+.aw-nav-list { display: flex; flex-direction: column; gap: 4px; }
+.aw-nav-item { display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 10px; border-radius: var(--radius-md); text-align: left; font-weight: 500; letter-spacing: 0.01em; transition: background var(--dur) var(--ease); }
+.aw-nav-item:hover { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.aw-nav-item[aria-current="page"] { background: var(--sidebar-primary); color: var(--sidebar-primary-foreground); }
+.aw-nav-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+@container aw (max-width: 1179px) {
+  .aw-shell { --nav-w: 72px; }
+  .aw-nav { padding: 12px 16px; align-items: center; }
+  .aw-brand { padding: 0; }
+  .aw-nav-list, .aw-nav-foot { width: 100%; align-items: center; }
+  .aw-nav-item { justify-content: center; padding: 0; }
+  .aw-nav .aw-label { display: none; }
+}
+
+/* 上下文栏：宽屏常驻，窄于 980 变成按需抽屉 */
+/* 行高锁到容器高度：只有内容区滚动，吸顶顶栏才不会被内容顶走 */
+.aw-body { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.aw.has-ctx .aw-body { grid-template-columns: var(--ctx-w) minmax(0, 1fr); }
+.aw-ctx { display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--sidebar-border); }
+.aw-ctx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; }
+.aw-ctx-title { font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.aw-ctx-actions { display: flex; gap: 2px; }
+.aw-ctx-body { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
+.aw-scrim { position: absolute; inset: 0; z-index: 19; background: var(--scrim); display: none; }
+@container aw (max-width: 979px) {
+  /* 抽屉脱离文档流后，内容区独占整行；隐藏位移要连左侧导航的宽度一起让开 */
+  .aw.has-ctx .aw-body { grid-template-columns: minmax(0, 1fr); }
+  .aw-ctx { position: absolute; top: 0; bottom: 0; left: 0; z-index: 20; width: 288px; transform: translateX(calc(-100% - var(--nav-w) - 24px)); transition: transform var(--dur-enter) var(--ease); box-shadow: var(--shadow-lg); }
+  .aw[data-ctx-open="true"] .aw-ctx { transform: none; }
+  .aw[data-ctx-open="true"] .aw-scrim { display: block; }
+  .aw-ctx-close { display: inline-flex; }
+}
+.aw-ctx-close { display: none; }
+
+/* 内容区 */
+.aw-content { min-width: 0; min-height: 0; overflow: auto; position: relative; }
+.aw-topbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 56px; padding: 8px 24px; background: var(--background); border-bottom: 1px solid var(--border); }
+.aw-topbar-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-right: auto; }
+.aw-topbar-title h1 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.aw-topbar-title .aw-crumb { color: var(--muted-foreground); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aw-page { max-width: 1040px; margin: 0 auto; padding: 16px 24px 48px; }
+@container aw (max-width: 1179px) { .aw-page { padding: 16px 24px 48px; } }
+
+/* ===== 4. 通用控件 ===== */
+.aw-i { flex: none; }
+.aw-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-md); color: var(--muted-foreground); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.aw-iconbtn:hover { background: var(--accent); color: var(--accent-foreground); }
+.aw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-md); font-size: 13px; font-weight: 500; letter-spacing: 0.02em; white-space: nowrap; transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.aw-btn-primary { background: var(--primary); color: var(--primary-foreground); }
+.aw-btn-primary:hover { background: var(--secondary); color: var(--secondary-foreground); }
+.aw-btn-outline { border-color: var(--border); background: var(--card); }
+.aw-btn-outline:hover { background: var(--accent); color: var(--accent-foreground); }
+.aw-btn-ghost { color: var(--foreground); }
+.aw-btn-ghost:hover { background: var(--accent); }
+.aw-btn-danger { color: var(--destructive); }
+.aw-btn-danger:hover { background: var(--destructive); color: var(--background); }
+.aw-btn-sm { height: 28px; padding: 0 8px; font-size: 12px; }
+.aw-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.aw-search { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; max-width: 420px; height: 32px; padding: 0 10px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); color: var(--muted-foreground); }
+.aw-search:hover { border-color: var(--ring); }
+.aw-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--foreground); font-size: 13px; }
+.aw-select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); color: var(--foreground); font-size: 13px; }
+.aw-input, .aw-textarea { width: 100%; padding: 6px 10px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); color: var(--foreground); font-size: 14px; }
+.aw-textarea { min-height: 160px; resize: vertical; line-height: 1.6; font-family: var(--font-mono); font-size: 13px; }
+.aw-input::placeholder, .aw-textarea::placeholder, .aw-search input::placeholder { color: var(--muted-foreground); }
+.aw-field { display: grid; gap: 6px; }
+.aw-field > label { font-size: 12px; font-weight: 500; letter-spacing: 0.01em; }
+.aw-field > .aw-hint { font-size: 12px; color: var(--muted-foreground); }
+.aw-field > .aw-error { font-size: 12px; color: var(--destructive); }
+.aw-input[aria-invalid="true"], .aw-textarea[aria-invalid="true"] { border-color: var(--destructive); }
+.aw-mono { font-family: var(--font-mono); font-size: 12px; }
+.aw-muted { color: var(--muted-foreground); }
+.aw-stage { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: inherit; white-space: nowrap; }
+.aw-stage::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--stage-color, var(--stage-retro)); }
+.aw-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.aw-id { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.aw-id:hover { color: var(--foreground); }
+.aw-kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono); font-size: 12px; color: var(--muted-foreground); }
+
+/* 树 */
+.aw-tree-section { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px; font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-tree { margin: 0; padding: 0; list-style: none; }
+.aw-tree li { margin: 0; }
+.aw-row { display: flex; align-items: center; gap: 2px; width: 100%; height: 32px; padding: 0 4px 0 8px; border-radius: var(--radius-md); text-align: left; font-size: 13px; transition: background var(--dur) var(--ease); }
+.aw-row:hover { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.aw-row[aria-current="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); box-shadow: inset 2px 0 0 var(--sidebar-primary); }
+.aw-row-main { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; text-align: left; }
+.aw-row-main > .aw-i { color: var(--muted-foreground); }
+.aw-row .aw-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-row .aw-count { font-size: 12px; color: var(--muted-foreground); }
+.aw-row[aria-current="true"] .aw-count, .aw-row:hover .aw-count { color: var(--muted-foreground-strong); }
+.aw-chev { display: inline-flex; transition: transform var(--dur) var(--ease); }
+.aw-chev.open { transform: rotate(90deg); }
+.aw-row .aw-idbtn { opacity: 0; transition: opacity var(--dur) var(--ease); }
+.aw-row:hover .aw-idbtn, .aw-row:focus-within .aw-idbtn { opacity: 1; }
+.aw-row-children { margin: 0 0 0 12px; padding: 0; list-style: none; }
+.aw-row-children li { margin: 0; }
+.aw-row-indent { padding-left: 20px; }
+.aw-rename-input { flex: 1; min-width: 0; height: 24px; padding: 0 4px; border: 1px solid var(--ring); border-radius: var(--radius-sm); background: var(--card); color: var(--foreground); font-size: 13px; }
+.aw-ctx-hint { display: flex; gap: 6px; margin: 0; padding: 8px; font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
+.aw-ctx-hint .aw-i { flex: none; margin-top: 2px; }
+.aw-ctx-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 4px 0; }
+.aw-ctx-actions-row .aw-spacer { flex: 1; }
+.aw-ctx-modes { padding: 0 12px 8px; }
+.aw-ctx-note { padding: 8px 12px 0; font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
+
+/* 空态 / 加载 / 错误：三种状态各有出路 */
+.aw-state { max-width: 560px; margin: 64px auto; padding: 32px; border: 1px dashed var(--border); border-radius: var(--radius-lg); }
+.aw-state h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.aw-state p { margin: 0 0 16px; color: var(--muted-foreground); line-height: 1.6; }
+.aw-state .aw-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aw-state-error { border: 1px solid var(--destructive); }
+.aw-state-error h2 { color: var(--destructive); }
+.aw-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 24px; }
+.aw-step { display: grid; gap: 6px; align-content: start; font-size: 13px; color: var(--muted-foreground); line-height: 1.6; }
+.aw-step b { display: block; color: var(--foreground); font-weight: 600; }
+.aw-step-n { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); font-family: var(--font-mono); font-size: 12px; }
+@container aw (max-width: 640px) { .aw-steps { grid-template-columns: minmax(0, 1fr); } }
+.aw-skel { height: 14px; margin-bottom: 10px; border-radius: var(--radius-sm); background: var(--muted); }
+.aw-skel-title { height: 20px; width: 48%; margin-bottom: 16px; }
+.aw-skel-line { width: 92%; }
+.aw-skel-line.short { width: 60%; }
+.aw-skel-card { height: 96px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
+
+/* ===== 5. 工作记录条目 ===== */
+.aw-entry { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); }
+.aw-entry-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; padding: 12px 16px; }
+.aw-entry-toggle { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 0; border-radius: var(--radius-md); color: var(--muted-foreground); transition: transform var(--dur) var(--ease), background var(--dur) var(--ease); }
+.aw-entry-toggle:hover { background: var(--accent); color: var(--accent-foreground); }
+.aw-entry-toggle[aria-expanded="true"] { transform: rotate(90deg); }
+.aw-entry-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.aw-entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--muted-foreground); }
+.aw-entry-actions { display: flex; gap: 2px; }
+.aw-blocks { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 0 16px 12px 48px; font-size: 14px; line-height: 1.65; }
+.aw-blocks dt { padding-top: 2px; font-size: 12px; line-height: 21px; color: var(--muted-foreground); }
+.aw-blocks dd { margin: 0; overflow-wrap: anywhere; }
+.aw-blocks dd.aw-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.aw-blocks dd ul, .aw-blocks dd ol { margin: 0; padding-left: 20px; }
+.aw-blocks dd li { margin: 0; }
+.aw-blocks dd code { padding: 2px 4px; border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono); font-size: inherit; }
+.aw-entry-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 16px 12px 48px; font-size: 12px; color: var(--muted-foreground); }
+.aw-entry-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 16px 16px 48px; }
+.aw-entry-body-main { min-width: 0; max-width: 68ch; }
+.aw-entry-body-main .aw-blocks { padding: 0; }
+.aw-entry-side { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--sidebar); align-self: start; }
+.aw-entry-side h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+@container aw (min-width: 900px) {
+  .aw-entry-body { grid-template-columns: minmax(0, 68ch) minmax(240px, 320px); justify-content: space-between; gap: 24px; }
+}
+.aw-file { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.aw-file .aw-file-path { flex: 1; min-width: 0; }
+.aw-diff { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); overflow: hidden; }
+.aw-diff-head { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; color: var(--muted-foreground); }
+.aw-diff pre { margin: 0; padding: 6px 0; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 21px; }
+.aw-diff-line { display: block; padding: 0 10px; white-space: pre; }
+.aw-diff-line.add { background: var(--diff-add-bg); color: var(--diff-add); }
+.aw-diff-line.del { background: var(--diff-del-bg); color: var(--diff-del); }
+.aw-diff-line.hunk { color: var(--muted-foreground); }
+.aw-cmd-line { display: block; padding: 0 12px; font-family: var(--font-mono); font-size: 13px; line-height: 1.8; }
+
+/* 浮层容器自身不拦截点击，只有其中的浮层接收点击 */
+.aw-overlay { position: absolute; inset: 0; pointer-events: none; }
+.aw-overlay > * { pointer-events: auto; }
+
+/* 记一条 / 新建表单 */
+.aw-composer { display: grid; gap: 12px; margin-bottom: 12px; padding: 16px; border: 1px solid var(--ring); border-radius: var(--radius-lg); background: var(--card); }
+.aw-composer h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.aw-composer-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+@container aw (max-width: 640px) { .aw-composer-row { grid-template-columns: minmax(0, 1fr); } }
+.aw-composer-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ===== 6. 结论卡 ===== */
+.aw-cc { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); }
+.aw-cc-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 16px; }
+.aw-cc-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.aw-cc-excerpt { margin: 8px 0 0; color: var(--muted-foreground); line-height: 1.6; overflow-wrap: anywhere; }
+.aw-cc-detail { display: grid; gap: 24px; padding: 4px 16px 16px; }
+@container aw (min-width: 860px) { .aw-cc-detail { grid-template-columns: minmax(0, 1fr) 240px; } }
+.aw-cc-main { min-width: 0; max-width: 68ch; font-size: 15px; line-height: 1.7; }
+.aw-cc-main h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.aw-cc-main p { margin: 0 0 12px; }
+.aw-cc-main ol, .aw-cc-main ul { margin: 0 0 12px; padding-left: 24px; }
+.aw-cc-main li { margin-bottom: 4px; }
+.aw-cc-main details { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.aw-cc-main summary { display: flex; align-items: center; gap: 6px; padding: 8px 12px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.aw-cc-main details > div { padding: 0 12px 12px; font-size: 14px; line-height: 1.65; }
+.aw-history-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); font-size: 13px; }
+.aw-history-note .aw-btn { margin-left: auto; }
+.aw-history-note { color: var(--muted-foreground-strong); }
+.aw-tl button[aria-current="true"] .aw-tl-meta { color: var(--muted-foreground-strong); }
+.aw-cc-side { min-width: 0; }
+.aw-cc-side h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-tl { margin: 0 0 16px; padding: 0 0 0 16px; border-left: 1px solid var(--border); list-style: none; }
+.aw-tl li { position: relative; margin-bottom: 2px; }
+.aw-tl li::before { content: ""; position: absolute; left: -19px; top: 14px; width: 6px; height: 6px; border-radius: 50%; background: var(--ring); }
+.aw-tl button { display: grid; gap: 2px; width: 100%; padding: 6px 8px; border-radius: var(--radius-md); text-align: left; transition: background var(--dur) var(--ease); }
+.aw-tl button:hover { background: var(--accent); color: var(--accent-foreground); }
+.aw-tl button[aria-current="true"] { background: var(--muted); }
+.aw-tl button[aria-current="true"]::before { content: ""; position: absolute; left: -21px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.aw-tl .aw-tl-rev { font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+.aw-tl .aw-tl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--muted-foreground); }
+.aw-tl .aw-tl-note { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.aw-cc-actions { display: grid; gap: 8px; }
+
+/* ===== 7. 知识库 / 思维导图 ===== */
+.aw-doc { max-width: 72ch; font-size: 15px; line-height: 1.75; }
+.aw-doc h1, .aw-doc-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.aw-doc h2 { margin: 24px 0 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.aw-doc p, .aw-doc ul, .aw-doc ol, .aw-doc blockquote { margin: 0 0 12px; }
+.aw-doc ul, .aw-doc ol { padding-left: 24px; }
+.aw-doc blockquote { padding: 0 12px; border-left: 2px solid var(--border); color: var(--muted-foreground-strong); }
+.aw-doc code { padding: 2px 4px; border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono); font-size: inherit; }
+.aw-doc-head { margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.aw-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 12px; color: var(--muted-foreground); }
+.aw-seg { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.aw-seg button { height: 24px; padding: 0 8px; border-radius: var(--radius-sm); font-size: 12px; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+.aw-toggle { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--radius-md); font-size: 12px; color: var(--muted-foreground); }
+.aw-toggle:hover, .aw-toggle[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.aw-mm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.aw-mm-card { display: grid; align-content: start; gap: 6px; min-height: 128px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); text-align: left; transition: border-color var(--dur) var(--ease); }
+.aw-mm-card:hover { border-color: var(--ring); }
+.aw-mm-card h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.aw-mm-card p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+.aw-mm-editor { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; background: var(--background); }
+.aw-mm-canvas { flex: 1; min-height: 0; position: relative; overflow: hidden; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 24px 24px; }
+.aw-mm-canvas svg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.aw-save { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); }
+.aw-save::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--chart-2); }
+.aw-save[data-state="dirty"]::before { background: var(--chart-4); }
+
+/* ===== 8. 浮层：对话框 / 抽屉式指南 / 指令弹层 / 提示条 ===== */
+.aw-modal { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
+.aw-dialog { width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); }
+.aw-dialog h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.aw-dialog p { margin: 0 0 16px; color: var(--muted-foreground); line-height: 1.6; }
+.aw-dialog .aw-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.aw-dialog-fields { display: grid; gap: 16px; }
+.aw-dialog-wide { width: min(640px, 100%); }
+.aw-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 24px; border-bottom: 1px solid var(--border); }
+.aw-tabs button { height: 32px; padding: 0 12px; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-tabs button[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--primary); }
+.aw-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(520px, 100%); padding: 24px; overflow: auto; border-left: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); transform: translateX(104%); transition: transform var(--dur-enter) var(--ease); }
+.aw[data-panel="true"] .aw-panel { transform: none; }
+.aw-panel h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.aw-panel h3 { margin: 24px 0 8px; font-size: 14px; font-weight: 600; }
+.aw-panel p, .aw-panel li { color: var(--muted-foreground); line-height: 1.65; }
+.aw-panel ol, .aw-panel ul { margin: 0; padding-left: 20px; }
+.aw-panel li { margin-bottom: 6px; }
+.aw-panel li b { color: var(--foreground); font-weight: 600; }
+.aw-tools { width: 100%; border-collapse: collapse; font-size: 13px; }
+.aw-tools th, .aw-tools td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; line-height: 1.5; }
+.aw-tools th { font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-tools td:first-child { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+.aw-panel-close { position: absolute; top: 16px; right: 24px; }
+.aw-pop { position: absolute; z-index: 35; width: min(520px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); }
+.aw-pop h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.aw-pop p { margin: 0 0 12px; font-size: 12px; color: var(--muted-foreground); line-height: 1.6; }
+.aw-cmd { display: block; width: 100%; min-height: 148px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); font-family: var(--font-mono); font-size: 14px; line-height: 1.65; resize: vertical; }
+.aw-pop .aw-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.aw-toast { position: absolute; left: calc(50% + var(--nav-w) / 2); bottom: 24px; z-index: 50; display: flex; align-items: center; gap: 16px; max-width: calc(100% - var(--nav-w) - 32px); padding: 10px 12px 10px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); font-size: 13px; transform: translateX(-50%); }
+.aw-toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-menu { position: absolute; z-index: 36; min-width: 168px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); }
+.aw-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--radius-sm); text-align: left; font-size: 13px; }
+.aw-menu button:hover { background: var(--accent); color: var(--accent-foreground); }
+.aw-menu button.aw-danger { color: var(--destructive); }
+.aw-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+
+/* ===== 9. 渲染层补充：顶栏收缩、状态变体、表单与列表细节 ===== */
+.aw-topbar-title { overflow: hidden; }
+.aw-topbar-title h1 { overflow: hidden; text-overflow: ellipsis; }
+.aw-title-mono { font-family: var(--font-mono); font-size: 15px; }
+.aw-search .aw-iconbtn { width: 20px; height: 20px; }
+.aw-ctx-toggle { display: none; }
+@container aw (max-width: 979px) { .aw-ctx-toggle { display: inline-flex; } }
+@container aw (max-width: 1179px) {
+  .aw-crumb { display: none; }
+  .aw-toast { left: calc(50% + 36px); max-width: calc(100% - 104px); }
+}
+.aw-iconbtn-danger:hover { background: var(--destructive); color: var(--background); }
+.aw-iconbtn[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
+.aw-btn-danger-solid { background: var(--destructive); color: #ffffff; }
+.aw-btn-danger-solid:hover { background: color-mix(in oklab, var(--destructive) 86%, black); }
+.aw-btn-danger-text { color: var(--destructive); }
+.aw-btn-danger-text:hover { background: var(--destructive); color: var(--background); }
+.aw-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aw-cmd-inline { padding: 2px 6px; border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono); font-size: 13px; }
+.aw-state-sm { max-width: none; margin: 24px 0; padding: 24px; }
+.aw-state-sm h2 { font-size: 16px; }
+.aw-state p code, .aw-dialog p code, .aw-panel p code { padding: 2px 4px; border-radius: var(--radius-sm); background: var(--muted); color: var(--foreground); font-family: var(--font-mono); font-size: inherit; }
+.aw-day-title { margin: 24px 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: var(--muted-foreground); }
+.aw-day:first-of-type .aw-day-title { margin-top: 0; }
+.aw-entry-heading { min-width: 0; }
+.aw-entry-heading > .aw-entry-title { margin: -2px 0 0 -4px; padding: 2px 4px; border-radius: var(--radius-md); }
+.aw-file .aw-iconbtn { width: 20px; height: 20px; }
+.aw-file .aw-idbtn { opacity: 0; transition: opacity var(--dur) var(--ease); }
+.aw-file:hover .aw-idbtn, .aw-file:focus-within .aw-idbtn { opacity: 1; }
+.aw-add { color: var(--diff-add); }
+.aw-del { color: var(--diff-del); }
+.aw-prose { overflow-wrap: anywhere; }
+/* 画布页面稿所在的模板会清掉浏览器默认外边距：这里把依赖默认值的地方写明，两处渲染一致 */
+.aw pre { margin: 0; }
+.aw-form ul { margin: 0 0 8px; padding-left: 20px; }
+.aw-form ul li { margin-bottom: 4px; }
+.aw-prose strong { font-weight: 600; }
+.aw-prose code { padding: 2px 4px; border-radius: var(--radius-sm); background: var(--muted); font-family: var(--font-mono); font-size: inherit; }
+.aw-cc-heading { min-width: 0; }
+.aw-cc-open { text-align: left; }
+.aw-cc-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.aw-cc-toggle[aria-expanded="true"] { transform: rotate(90deg); }
+.aw-cc-toggle { transition: transform var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.aw-hit { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--primary); color: var(--primary-foreground); font-size: 12px; white-space: nowrap; }
+.aw-ref-list { display: grid; gap: 6px; }
+.aw-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.aw-ref-note { font-family: var(--font-sans); color: var(--muted-foreground); }
+.aw-form { display: grid; gap: 16px; }
+.aw-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@container aw (max-width: 640px) { .aw-form-row { grid-template-columns: minmax(0, 1fr); } }
+.aw-form section { display: grid; gap: 8px; }
+.aw-form-section-title { font-size: 13px; font-weight: 600; }
+.aw-doc-src { min-height: 360px; }
+.aw-mm-card .aw-mm-card-open { display: block; width: 100%; text-align: left; }
+.aw-mm-card-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.aw-mm-card .aw-spacer { flex: 1; }
+.aw-mm-hint { position: absolute; right: 24px; bottom: 12px; font-size: 12px; color: var(--muted-foreground); pointer-events: none; }
+.aw-sample { position: relative; margin-bottom: 12px; }
+.aw-sample .aw-btn { position: absolute; top: 8px; right: 8px; }
+.aw-sample .aw-cmd { min-height: 0; }
+.aw-quote { margin: 0 0 12px; padding: 8px 12px; border-left: 2px solid var(--border); background: var(--muted); color: var(--foreground); }
+.aw-backups { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.aw-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 13px; }
+.aw-backup .aw-backup-note { color: var(--muted-foreground); }
+.aw-created { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 12px; font-size: 14px; font-weight: 500; }
+.aw-toast-enter { animation: aw-toast-in var(--dur-enter) var(--ease); }
+@keyframes aw-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* 进入类动效：弹层、对话框、抽屉、展开区域——200ms，只用于状态确认 */
+.aw-pop, .aw-menu { animation: aw-pop-in var(--dur-enter) var(--ease); }
+.aw-dialog { animation: aw-dialog-in var(--dur-enter) var(--ease); }
+.aw-modal, .aw-reveal { animation: aw-fade-in var(--dur) var(--ease); }
+@keyframes aw-pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes aw-dialog-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes aw-fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* 退场：150ms 淡出后再移除，期间不接收点击 */
+.aw-leaving { animation: aw-fade-out var(--dur) var(--ease) forwards; pointer-events: none; }
+.aw-overlay [hidden] { display: none !important; }
+@keyframes aw-fade-out { to { opacity: 0; } }
+
+/* ===== 10. 渲染层用到的其余细节 ===== */
+.aw-filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--muted); color: var(--foreground); font-family: var(--font-mono); font-size: 12px; }
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+.aw-search-clear { display: none; }
+.aw-search.has-value .aw-search-clear { display: inline-flex; }
+.aw-btn-primary .aw-kbd { border-color: transparent; background: color-mix(in oklab, var(--primary-foreground) 20%, transparent); color: var(--primary-foreground); }
+.aw-textarea-prose { font-family: var(--font-sans); font-size: 14px; }
+.aw-textarea-sm { min-height: 88px; }
+.aw-doc-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.aw-cc-main summary .aw-i { color: var(--muted-foreground); transition: transform var(--dur) var(--ease); }
+.aw-cc-main details[open] summary .aw-i { transform: rotate(90deg); }
+.aw-form h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.aw-form p { margin: 0 0 8px; line-height: 1.6; color: var(--muted-foreground); }
+.aw-form section h3 { font-size: 14px; }
+.aw-form section .aw-field:last-child { margin-bottom: 0; }
+.aw-guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.aw-guide-grid .aw-cmd { min-height: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aw-guide-label { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--foreground); }
+.aw-check { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--card); color: transparent; }
+.aw-check[data-on="true"] { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+.aw-toggle-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.aw-snapshots { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.aw-snapshot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 13px; }
+.aw-snapshot > div { display: grid; }
+.aw-snapshot b { font-weight: 600; }
+.aw-snapshot-current { border-color: var(--ring); }
+.aw-mm-card h2 button { text-align: left; overflow-wrap: anywhere; }
+.aw-mm-canvas.is-tree { background-image: none; }
+.aw-mm-outline { max-width: 520px; padding: 24px; font-size: 14px; }
+.aw-mm-outline h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+.aw-mm-outline ul { margin: 0; padding-left: 20px; }
+.aw-mm-outline li { width: fit-content; line-height: 2; }
+.aw-mm-current { padding: 0 6px; border-radius: var(--radius-sm); background: var(--muted); }
+.aw-mm-canvas text { font-family: var(--font-sans); font-size: 13px; fill: var(--foreground); }
+.aw-mm-node { fill: var(--card); stroke: var(--ring); }
+.aw-mm-root { fill: var(--primary); }
+.aw-mm-root + text { fill: var(--primary-foreground); }
+.aw-mm-link { fill: none; stroke: var(--ring); stroke-width: 1.5; }
+.aw-sr-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.aw-ref .aw-iconbtn { width: 20px; height: 20px; }
+.aw-blocks li::marker, .aw-prose li::marker, .aw-doc li::marker { color: var(--muted-foreground); }
+.aw-entry-title button:hover, .aw-mm-card h2 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .aw *, .aw *::before, .aw *::after { transition-duration: 0.01ms !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+  <div class="proto" role="group" aria-label="原型控制（不属于产品设计）" data-audit-skip>
+    <strong>原型控制</strong>
+    <span>演示数据，不连接后端</span>
+    <span class="proto-group">场景 <span class="proto-seg" id="protoScene"></span></span>
+    <span class="proto-group">视口 <span class="proto-seg" id="protoWidth"></span></span>
+    <span class="proto-group">主题 <span class="proto-seg" id="protoTheme"></span></span>
+  </div>
+  <div class="aw" id="aw" data-theme="light" data-width="auto" data-scene="normal">
+    <div class="aw-shell" id="shell"></div>
+    <div class="aw-overlay" id="overlay"></div>
+  </div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= 图标（自绘单线 SVG，16px 网格） ================= */
+const ICONS = {
+  logo: '<path d="M7 12.5l3.2 3.2L17 9"/>',
+  worklog: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  conclusion: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.7.5 1 1.3 1 2.1h5c0-.8.3-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  knowledge: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5V5.5M20 18v3H6.5"/>',
+  mindmap: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L5 15v5z"/>',
+  more: '<circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 8v4.5l3 2"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  terminal: '<path d="M5 8l4 4-4 4M12 17h7"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  undo: '<path d="M8 8l-4 4 4 4"/><path d="M4 12h11a5 5 0 0 1 0 10h-3"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.9z"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  printer: '<path d="M7 8V3h10v5M7 17H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3"/><rect x="7" y="14" width="10" height="7"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  tag: '<path d="M3 5a2 2 0 0 1 2-2h7l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.2"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
+  arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  play: '<path d="M7 5l12 7-12 7z"/>',
+  diff: '<path d="M9 4v16M4 9h10"/><path d="M14 15h7"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  filter: '<path d="M4 5h16l-6.5 7.5V18l-3 2v-7.5z"/>',
+};
+const icon = (name, size = 16) =>
+  `<svg class="aw-i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+/** 实心变体：只给「已收藏」这类需要一眼看出状态的图标用 */
+const iconFill = (name, size = 16) => icon(name, size).replace('fill="none"', 'fill="currentColor"');
+
+/* ================= 基础工具 ================= */
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+/** 行内 `code` → <code>；换行 → <br> */
+const inline = (text) => esc(text).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+const HOUR = 3600 * 1000;
+const ago = (hours) => Date.now() - hours * HOUR;
+function fmtWhen(ts) {
+  const hours = Math.floor((Date.now() - ts) / HOUR);
+  if (hours < 1) return '刚刚';
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return '昨天';
+  if (days < 7) return `${days} 天前`;
+  return new Date(ts).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+}
+function dayKey(ts) {
+  const days = Math.floor((Date.now() - ts) / (24 * HOUR));
+  if (days === 0) return '今天';
+  if (days === 1) return '昨天';
+  return new Date(ts).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+}
+let seq = 0;
+const uid = (prefix) => `${prefix}_demo${++seq}`;
+const STAGES = {
+  req: '获取需求', design: '设计文档/实施计划', dev: '开发阶段', 'self-test': '自测阶段',
+  review: '代码评审', coverage: '覆盖度测试', release: '上线', retro: '复盘',
+};
+const stageDot = (stage) => (stage ? `<span class="aw-stage" style="--stage-color:var(--stage-${stage})">${esc(STAGES[stage] || stage)}</span>` : '');
+
+/* ================= 演示数据（内容取自产品自己的记录模板，不代表真实项目） ================= */
+const DB = {
+  projects: [
+    { id: 'p_1', name: 'ai-task-flow', paths: ['D:/study/ai-task-flow'] },
+    { id: 'p_2', name: '题库系统', paths: [] },
+    { id: 'p_3', name: '搜题平台', paths: [] },
+  ],
+  programs: [
+    { id: 'g_BpmGHQRY', name: 'uTools 市场版插件', desc: '把 AI 工作记录打包成 uTools 8 插件，不依赖系统 Node、不打包原生二进制' },
+    { id: 'g_Qs2Xhdq8', name: '工作记录写协议加固', desc: 'HTTP 与 MCP stdio 并发写同一份 worklog.json 不丢数据' },
+    { id: 'g_c2TVO5hY', name: '知识库导入导出', desc: '只读本机数据目录，导入与导出完全对称' },
+    { id: 'g_J60wd2fN', name: '结论卡版本演进', desc: '历史版本正文原地切换，不再弹抽屉' },
+  ],
+  versions: [
+    { id: 'v_uaQfXJqn', programId: 'g_BpmGHQRY', name: '0.2.0', ts: ago(6) },
+    { id: 'v_TQp2L0oK', programId: 'g_Qs2Xhdq8', name: '0.1.4', ts: ago(52) },
+    { id: 'v_4zFlxh3C', programId: 'g_c2TVO5hY', name: '0.3.0', ts: ago(80) },
+    { id: 'v_iRL0IRUN', programId: 'g_J60wd2fN', name: '0.2.1', ts: ago(2) },
+  ],
+  entries: [
+    {
+      id: 'e_2ce44c66', versionId: 'v_uaQfXJqn', project: 'ai-task-flow', stage: 'dev', tags: ['utools', 'preload'], ts: ago(30),
+      title: '插件壳：preload 用 uTools 自带 Electron Node 拉起 backend 子进程',
+      blocks: [
+        { label: '需求', text: '市场版用户机器上没有 Node，也不能打包 .exe/.node，后端必须借 uTools 自带运行时启动。' },
+        { label: '方案', text: 'preload 内 `child_process.spawn(process.execPath, [plugin-entry], { env: { ELECTRON_RUN_AS_NODE: "1" } })`；端口探测 47921–47925。' },
+        { label: '实现', list: ['新增 `tools/utools/plugin-entry.mjs`，仅负责以 Node 模式加载 backend 入口', '`preload.js` 负责 spawn、等待 `/health`、失败时把错误摘要渲染到启动页'] },
+        { label: '验证', list: ['拖入 .upx 后 Alt+Space 输入 atf，3 秒内进入工作记录页', '任务管理器确认只有一个 backend 子进程'] },
+      ],
+      files: [
+        { path: 'tools/utools/preload.js', range: '18-46' },
+        { path: 'tools/utools/plugin-entry.mjs', range: '1-59' },
+      ],
+      diff: {
+        path: 'tools/utools/preload.js', add: 9, del: 1,
+        lines: [
+          ['hunk', '@@ -18,6 +18,14 @@'],
+          ['ctx', ' const dataDir = resolveDataDir();'],
+          ['del', '- startServer(dataDir);'],
+          ['add', '+ function spawnBackend(dataDir) {'],
+          ['add', '+   return childProcess.spawn('],
+          ['add', '+     process.execPath,'],
+          ['add', '+     [path.join(__dirname, "backend/plugin-entry.mjs")],'],
+          ['add', '+     { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } },'],
+          ['add', '+   );'],
+          ['add', '+ }'],
+        ],
+      },
+    },
+    {
+      id: 'e_7de8e582', versionId: 'v_uaQfXJqn', project: 'ai-task-flow', stage: 'self-test', tags: ['utools', 'bug'], ts: ago(26),
+      title: '升级后仍看到旧界面：补 build-id 握手与心跳看门狗',
+      blocks: [
+        { label: '问题', text: '装完新版插件，打开还是旧界面；uTools 退出后 backend 进程残留。' },
+        { label: '原因', text: 'preload 探测到端口已被占用就直接复用，没有校验占用者是不是本包构建的实例。' },
+        { label: '解决', text: '每次构建写入 `build-id.txt`，`/health` 回报 `buildId`；不一致就杀掉旧 pid 重新拉起。后端连续 60s 读不到心跳文件自动退出。' },
+        { label: '验证', list: ['连续两次构建并安装，第二次打开即为新界面', '完全退出 uTools，65 秒后进程列表无 backend'] },
+      ],
+      files: [
+        { path: 'tools/utools/preload.js', range: '168-236' },
+        { path: 'tools/utools/build.mjs', range: '250-266' },
+      ],
+      diff: {
+        path: 'tools/utools/preload.js', add: 5, del: 1,
+        lines: [
+          ['hunk', '@@ -171,7 +171,12 @@'],
+          ['del', '-    if (res.ok) return port;'],
+          ['add', '+    const body = await res.json();'],
+          ['add', '+    if (body.buildId === BUILD_ID) return port;'],
+          ['add', '+    if (body.pid) killPid(body.pid);'],
+        ],
+      },
+    },
+    {
+      id: 'e_e40f0299', versionId: 'v_uaQfXJqn', project: 'ai-task-flow', stage: 'review', tags: ['security'], ts: ago(5),
+      title: '跨站访问收敛：CORS 默认关闭，所有带 Origin 的请求做来源校验',
+      blocks: [
+        { label: '需求', text: '任意网页都能 fetch 本机接口导出知识库，这条链必须堵死。' },
+        { label: '方案', text: '只放行 127.0.0.1 / localhost / ::1 同源页面；curl、CLI、MCP 子进程不带 Origin，不受影响。浏览器扩展场景显式配置 `CORS_ORIGIN`。' },
+        { label: '实现', list: ['`server.ts` 新增 Origin 守卫与 PNA 放行头开关', '`server.test.ts` 补 12 个来源用例'] },
+        { label: '验证', list: ['从公网页面发起的导出请求返回 403', '插件内 iframe 同源加载正常'] },
+      ],
+      files: [{ path: 'backend/src/interfaces/http/server.ts', range: '96-172' }],
+    },
+    {
+      id: 'e_a1c3f7d5', versionId: 'v_TQp2L0oK', project: '题库系统', stage: 'dev', tags: ['worklog', 'lock'], ts: ago(54),
+      title: 'worklog 写入加跨进程文件锁，与进程内 mutex 组成双层锁',
+      blocks: [
+        { label: '需求', text: 'HTTP 服务和 MCP stdio 是两个进程，同时写 worklog.json 会互相覆盖。' },
+        { label: '方案', text: '进程内 mutex 串行化同进程写入；proper-lockfile 在数据文件旁加锁目录，跨进程互斥；写入统一走 write-file-atomic。' },
+        { label: '实现', list: ['写路径统一经 `withWriteLock()`', '锁等待上限 5s，超时抛明确错误而不是静默丢写'] },
+        { label: '验证', list: ['双进程各写 200 条，条目守恒'] },
+      ],
+      files: [{ path: 'backend/src/infrastructure/persistence/JsonWorklogRepository.ts', range: '41-88' }],
+    },
+    {
+      id: 'e_9b0d21e4', versionId: 'v_TQp2L0oK', project: '题库系统', stage: 'retro', tags: ['worklog'], ts: ago(50),
+      title: '复盘：并发写冒烟验证留下的三个坑',
+      blocks: [
+        { label: '问题', text: '双进程冒烟第一次跑出 199 条，少一条。' },
+        { label: '原因', text: 'Windows 上锁目录删除有延迟，立即重建会报 EEXIST；旧进程不释放锁就退出；测试用的临时目录没清。' },
+        { label: '解决', text: '锁的 stale 判定加 mtime 阈值；进程退出钩子里释放锁；测试统一用临时目录并在 afterEach 清理。' },
+        { label: '验证', list: ['连续跑 10 轮，条目数均为 200'] },
+      ],
+      files: [],
+    },
+    {
+      id: 'e_5f8c2b71', versionId: 'v_4zFlxh3C', project: 'ai-task-flow', stage: 'dev', tags: ['knowledge'], ts: ago(82),
+      title: '知识库整库 zip 导出：自研 zip 写入，无第三方依赖',
+      blocks: [
+        { label: '需求', text: '换设备或备份时需要把整个知识库带走，解压后能原样导回。' },
+        { label: '方案', text: '`GET /api/knowledge/export` 流式写 zip（deflate），保留相对路径，跳过隐藏项；单次上限 5000 篇 / 200MB。' },
+        { label: '实现', list: ['新增 `infrastructure/utils/zipArchive.ts`，手写本地文件头与中央目录', '导入侧支持选择文件夹，附件按字节落盘'] },
+        { label: '验证', list: ['导出 → 删除 → 选择文件夹导回，目录树与附件字节数一致'] },
+      ],
+      files: [
+        { path: 'backend/src/infrastructure/utils/zipArchive.ts', range: '1-125' },
+        { path: 'backend/src/interfaces/http/routes/knowledgeRoutes.ts', range: '160-200' },
+      ],
+    },
+    {
+      id: 'e_c4d9a03f', versionId: 'v_4zFlxh3C', project: 'ai-task-flow', stage: 'self-test', tags: ['knowledge'], ts: ago(78),
+      title: '导入支持多选与 base64 附件，单文件上限统一 5MB',
+      blocks: [
+        { label: '需求', text: '一次导入多篇文档和图片/PDF 附件，不用逐个选。' },
+        { label: '实现', list: ['前端 `KnowledgeView` 改为多选 + 文件夹选择', '后端按字节落盘，超过 5MB 返回 413 并指明文件名'] },
+        { label: '验证', list: ['30 篇文档 + 8 个附件一次导入成功，重复导入按内容幂等跳过'] },
+      ],
+      files: [],
+    },
+    {
+      id: 'e_b3e7d1a8', versionId: 'v_iRL0IRUN', project: 'ai-task-flow', stage: 'dev', tags: ['conclusion', 'frontend'], ts: ago(2),
+      title: '结论卡：点「演进」条目，正文原地切到该版本',
+      blocks: [
+        { label: '需求', text: '看历史版本要先点「查看本版全文」再在抽屉里读，多一步且盖住页面。' },
+        { label: '方案', text: '演进条目本身可点击，选中后左侧四节正文跟随所选版本渲染；默认最新版；看旧版时顶部提示并可一键回到最新。' },
+        { label: '实现', list: ['`RevisionTimeline` 去掉抽屉与「查看本版全文」，条目改为按钮并以 `aria-current` 标记当前版', '正文区抽成 `ConclusionCardBody`，选中状态随收起卸载，无需额外重置', '窄屏下演进在正文下方，切换后把正文滚回视野'] },
+        { label: '验证', list: ['新增 5 个用例，前端 29 文件 / 240 用例全绿'] },
+      ],
+      files: [
+        { path: 'frontend/src/components/conclusion/RevisionTimeline.tsx', range: '1-63' },
+        { path: 'frontend/src/components/conclusion/ConclusionCardBody.tsx', range: '27-110' },
+      ],
+      diff: {
+        path: 'frontend/src/components/conclusion/RevisionTimeline.tsx', add: 7, del: 8,
+        lines: [
+          ['hunk', '@@ -45,9 +45,8 @@'],
+          ['del', '-              <Button variant="ghost" size="sm"'],
+          ['del', '-                onClick={() => setActive(revision)}>'],
+          ['del', '-                查看本版全文'],
+          ['del', '-              </Button>'],
+          ['add', '+            <button type="button"'],
+          ['add', '+              aria-current={active ? "true" : undefined}'],
+          ['add', '+              onClick={() => onSelect(revision.rev)}>'],
+        ],
+      },
+    },
+  ],
+  conclusions: [
+    {
+      id: 'c_bce86a12', scope: 'project', project: 'ai-task-flow', version: '0.2.0', tags: ['utools', 'electron'],
+      title: 'uTools 插件如何起 backend：preload 内 import ESM 会静默挂起', conversation: 'uTools 适配讨论', tool: 'claude-code', ts: ago(28),
+      revisions: [
+        { rev: 1, ts: ago(70), stage: 'design', tool: 'claude-code', note: '初始',
+          decision: '<p><strong>结论：backend 必须作为独立子进程启动，不能在 preload 里 <code>import()</code>。</strong></p><ul><li>uTools 8 的 preload 是渲染进程 CJS 注入，对包内 ESM 的动态 <code>import()</code> 不报错也不返回</li><li>改用 <code>process.execPath</code> + <code>ELECTRON_RUN_AS_NODE=1</code> 跑自带的 Node 20</li></ul>',
+          data: '<ul><li>preload 内 <code>import("./a.mjs")</code>：Promise 永远 pending</li><li>子进程方式冷启动 1.8s</li></ul>',
+          todo: '<p>插件不活跃时后端是否要跟随退出（待定）</p>',
+          refs: [{ path: 'tools/utools/preload.js', range: '18-46', note: 'spawn 与环境变量' }] },
+        { rev: 2, ts: ago(46), stage: 'design', tool: 'claude-code', note: '实测补充：改为子进程后启动正常',
+          decision: '<p><strong>结论：backend 作为子进程启动，并以 <code>/health</code> 探测就绪。</strong></p><ul><li>preload 内 <code>import()</code> 静默挂起，已排除</li><li>子进程方案冷启动 1.8s，启动页轮询 <code>/health</code> 直到 200</li></ul>',
+          data: '<p>冷启动 1.8s / 热启动 0.6s</p>',
+          todo: '<p>uTools 退出后子进程残留</p>',
+          refs: [{ path: 'tools/utools/preload.js', range: '18-46' }] },
+        { rev: 3, ts: ago(24), stage: 'self-test', tool: 'zcode', note: '补升级握手与看门狗',
+          decision: '<p><strong>结论：子进程 + build-id 握手 + 心跳看门狗，三件套缺一不可。</strong></p><ol><li>preload 启动时探测 47921–47925，只有 <code>/health.buildId</code> 与本包一致才复用</li><li>不一致就杀掉旧实例的 pid 并重新拉起，升级后不会再看到旧界面</li><li>后端连续 60s 读不到心跳文件自动退出，不留孤儿进程</li></ol>',
+          data: '<ul><li>连续两次升级安装：第二次 3 秒内进入新界面</li><li>退出 uTools 后 65 秒：进程列表无 backend</li></ul>',
+          todo: '<p>心跳阈值 60s 是否过长，观察一周</p>',
+          refs: [{ path: 'tools/utools/preload.js', range: '168-236', note: '端口探测与握手' }, { path: 'tools/utools/build.mjs', range: '250-266', note: '写入 build-id.txt' }] },
+      ],
+    },
+    {
+      id: 'c_9d683d9d', scope: 'project', project: '题库系统', version: '0.1.4', tags: ['worklog', 'concurrency'],
+      title: 'worklog 并发写：进程内 mutex 不够，必须加跨进程文件锁', conversation: '并发写排查', tool: 'zcode', ts: ago(49),
+      revisions: [
+        { rev: 1, ts: ago(56), stage: 'dev', tool: 'zcode', note: '初始',
+          decision: '<p><strong>结论：双层锁 —— 进程内 mutex 串行化同进程写入，proper-lockfile 负责跨进程互斥，落盘走 write-file-atomic。</strong></p>',
+          data: '<ul><li>单层锁：双进程各写 200 条，丢 1–3 条</li><li>双层锁：连续 10 轮条目守恒</li></ul>',
+          todo: '<p>锁等待上限 5s 是否合理</p>',
+          refs: [{ path: 'backend/src/infrastructure/persistence/JsonWorklogRepository.ts', range: '41-88' }] },
+        { rev: 2, ts: ago(49), stage: 'retro', tool: 'claude-code', note: '复盘补充三个坑',
+          decision: '<p><strong>结论：双层锁成立；补充两条约束 —— 锁目录 stale 判定看 mtime，进程退出钩子必须释放锁。</strong></p>',
+          data: '<p>Windows 上锁目录删除有延迟，立即重建会 EEXIST</p>',
+          todo: '<p>无</p>',
+          refs: [] },
+      ],
+    },
+    {
+      id: 'c_904ea572', scope: 'personal', project: '', version: '', tags: ['知识管理'],
+      title: '个人知识库的整理原则：先主题后项目', conversation: '周回顾', tool: 'claude-code', ts: ago(120),
+      revisions: [
+        { rev: 1, ts: ago(120), stage: 'retro', tool: 'claude-code', note: '初始',
+          decision: '<p><strong>结论：知识库按「主题」组织，项目只是文档的一个属性。</strong></p><ul><li>主题的生命周期比项目长，项目结束文档不该失去入口</li><li>需要按项目看时用「项目视图」分组，不移动文件</li></ul>',
+          data: '', todo: '<p>旧文档补齐 project 字段（约 40 篇）</p>', refs: [] },
+      ],
+    },
+  ],
+  docs: [
+    {
+      id: 'd_1', folder: '技术方案', title: 'worklog 双层锁写协议', tags: ['worklog', '并发', '架构设计'], project: 'ai-task-flow', version: '0.1.4', stage: 'dev', favorite: true, ts: ago(3),
+      body: '<h1>worklog 双层锁写协议</h1><blockquote>HTTP 服务与 MCP stdio 是两个进程，写同一份 <code>worklog.json</code> 不能互相覆盖。</blockquote><h2>为什么需要两层</h2><ul><li>进程内 mutex：同进程内的并发 <code>async</code> 写入排队</li><li>跨进程文件锁：<code>proper-lockfile</code> 在数据文件旁建锁目录</li><li>原子写：<code>write-file-atomic</code> 保证读方永远看不到半截文件</li></ul><h2>写入流程</h2><ol><li>进入 <code>withWriteLock()</code>，等待锁最多 5 秒</li><li>读最新内容 → 修改 → 原子写回</li><li>释放锁；异常路径也要释放</li></ol><h2>验证方式</h2><p>双进程各写 200 条，条目守恒。</p>',
+    },
+    {
+      id: 'd_2', folder: '技术方案', title: 'uTools 插件启动握手', tags: ['utools', 'electron', '插件'], project: 'ai-task-flow', version: '0.2.0', stage: 'self-test', favorite: false, ts: ago(27),
+      body: '<h1>uTools 插件启动握手</h1><blockquote>装完新版还看到旧界面，是因为端口被旧实例占着。</blockquote><h2>三件套</h2><ol><li>构建写入 <code>build-id.txt</code></li><li><code>/health</code> 回报 <code>buildId</code>，不一致就杀旧进程</li><li>心跳看门狗：60 秒读不到心跳自动退出</li></ol><h2>注意</h2><ul><li>探测端口范围 47921–47925</li><li>首次冷启动约 1.8 秒</li></ul>',
+    },
+    {
+      id: 'd_3', folder: '技术方案', title: '知识库导入导出对称性', tags: ['knowledge', '备份'], project: 'ai-task-flow', version: '0.3.0', stage: 'dev', favorite: false, ts: ago(81),
+      body: '<h1>知识库导入导出对称性</h1><p>导出的 zip 解压后必须能用「选择文件夹」原样导回。</p><ul><li>保留相对路径</li><li>跳过隐藏项</li><li>单次上限 5000 篇 / 200MB</li><li>附件按字节落盘，不转码</li></ul>',
+    },
+    {
+      id: 'd_4', folder: 'MOC-索引', title: 'MOC · 开发方法论', tags: ['开发方法论', 'MOC'], project: '', version: '', stage: '', favorite: false, ts: ago(200),
+      body: '<h1>MOC · 开发方法论</h1><h2>测试</h2><ul><li>worklog 双层锁写协议</li></ul><h2>架构</h2><ul><li>uTools 插件启动握手</li><li>知识库导入导出对称性</li></ul><h2>待整理</h2><ul><li>领域驱动设计</li><li>测试驱动开发</li></ul>',
+    },
+    {
+      id: 'd_5', folder: '会议记录', title: '2026-11-27 uTools 发行走查', tags: ['会议', 'utools'], project: 'ai-task-flow', version: '0.2.0', stage: 'release', favorite: false, ts: ago(180),
+      body: '<h1>2026-11-27 uTools 发行走查</h1><h2>结论</h2><ul><li>802 主窗布局需在 uTools 内实测</li><li>商店截图未补</li><li>官方 selfcheck 未跑</li></ul><h2>负责人</h2><p>截图与文案、实测均由本人完成。</p>',
+    },
+  ],
+  mindmaps: [
+    { id: 'm_1', title: 'ai-task-flow 架构', mode: 'canvas', nodes: 9, ts: ago(4) },
+    { id: 'm_2', title: '2026 Q4 规划', mode: 'tree', nodes: 7, ts: ago(30) },
+  ],
+  backups: [
+    { name: 'worklog-backups', time: '10:42', size: '48 KB', note: '删除「跨站访问收敛」前' },
+    { name: 'worklog-backups', time: '09:58', size: '47 KB', note: '重命名「0.2.1」前' },
+    { name: 'conclusion-backups', time: '昨天 22:10', size: '12 KB', note: '追加新版前' },
+  ],
+};
+
+/* ================= 状态 ================= */
+const state = {
+  view: 'worklog',          // worklog | conclusion | knowledge | mindmap
+  theme: 'light',           // light | dark
+  scene: 'normal',          // normal | empty | error | loading
+  width: 'auto',            // auto | 802
+  ctxOpen: false,           // 窄屏时上下文栏抽屉是否打开
+  panel: '',                // '' | 'guide' | 'settings'
+  panelTab: 'model',        // 设置面板内的标签页
+  dialog: '',               // '' | 'program' | 'version' | 'created' | 'confirm' | 'entry' | 'meta' | 'restore'
+  dialogPayload: null,
+  pop: '',                  // '' | 'handoff' | 'filter'
+  popAt: '',                // 触发弹层的按钮选择器，用来定位
+  menu: null,               // { key, id, at }
+  toast: null,              // { text, undo }
+  wl: { scope: 'recent', q: '', project: '', stage: '', open: {}, collapsed: {}, renaming: '' },
+  cc: { group: 'all', q: '', stage: '', open: '', rev: {}, details: {}, editing: '' },
+  kn: { mode: 'category', q: '', doc: 'd_1', favOnly: false, recentOnly: false, editing: false, dirty: false, expanded: {} },
+  mm: { q: '', open: '', mode: 'canvas', dirty: false },
+  form: {},
+};
+const emptyScene = () => state.scene === 'empty';
+
+/* ================= DOM 锚点与派生数据 ================= */
+const awEl = document.getElementById('aw');
+const shellEl = document.getElementById('shell');
+const overlayEl = document.getElementById('overlay');
+const RECENT_LIMIT = 12;   // 「最近」最多展示的条数
+const RECENT_DAYS = 3;     // 知识库「最近更新」的天数窗口
+
+const DEMO_IDS = new Set(
+  [...DB.programs, ...DB.versions, ...DB.entries, ...DB.conclusions, ...DB.docs, ...DB.mindmaps].map((item) => item.id),
+);
+/** 「首次使用」场景只隐藏演示数据：新建的对象照常出现，空态能自然长出内容 */
+const visible = (list) => (emptyScene() ? list.filter((item) => !DEMO_IDS.has(item.id)) : list);
+const programById = (id) => DB.programs.find((item) => item.id === id);
+const versionById = (id) => DB.versions.find((item) => item.id === id);
+const entryVersion = (entry) => versionById(entry.versionId);
+const versionEntries = (versionId) => visible(DB.entries).filter((entry) => entry.versionId === versionId);
+const programVersions = (programId) => visible(DB.versions).filter((version) => version.programId === programId);
+const latestRev = (card) => card.revisions[card.revisions.length - 1];
+const stripTags = (html) => String(html || '').replace(/<[^>]+>/g, ' ');
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const needleOf = (q) => (q.trim() ? new RegExp(escapeRe(q.trim()), 'i') : null);
+
+const VIEWS = {
+  worklog: { label: '工作记录', iconName: 'worklog', ctx: true },
+  conclusion: { label: '结论', iconName: 'conclusion', ctx: true },
+  knowledge: { label: '知识库', iconName: 'knowledge', ctx: true },
+  mindmap: { label: '思维导图', iconName: 'mindmap', ctx: false },
+};
+
+/* ================= 导航 ================= */
+function navHTML() {
+  const dark = state.theme === 'dark';
+  const item = (action, iconName, label, attrs = '') => `
+    <button type="button" class="aw-nav-item" data-action="${action}" ${attrs} aria-label="${label}" title="${label}">${icon(iconName, 18)}<span class="aw-label">${label}</span></button>`;
+  const items = Object.entries(VIEWS)
+    .map(([key, view]) => item('nav', view.iconName, view.label, `data-view="${key}" aria-current="${state.view === key ? 'page' : 'false'}"`))
+    .join('');
+  return `<aside class="aw-nav" aria-label="应用导航">
+    <div class="aw-brand"><span class="aw-brand-mark">${icon('logo', 14)}</span><span class="aw-label">AI 工作记录</span></div>
+    <nav class="aw-nav-list" aria-label="主要视图">${items}</nav>
+    <div class="aw-nav-foot">
+      ${item('toggle-theme', dark ? 'sun' : 'moon', dark ? '切换到浅色模式' : '切换到深色模式')}
+      ${item('open-panel', 'settings', '设置', 'data-panel="settings"')}
+    </div>
+  </aside>`;
+}
+
+/* ================= 上下文栏：回答「我在看哪一段」 ================= */
+function ctxHeadHTML(title, extraActions = '') {
+  return `<div class="aw-ctx-head"><span class="aw-ctx-title">${title}</span>
+    <div class="aw-ctx-actions">${extraActions}
+      <button type="button" class="aw-iconbtn" data-action="open-panel" data-panel="guide" aria-label="AI 使用指南" title="AI 使用指南">${icon('terminal')}</button>
+      <button type="button" class="aw-iconbtn" data-action="refresh" aria-label="刷新" title="刷新">${icon('refresh')}</button>
+      <button type="button" class="aw-iconbtn aw-ctx-close" data-action="close-ctx" aria-label="关闭列表">${icon('x')}</button>
+    </div>
+  </div>`;
+}
+
+/** 主题 / 版本 / 分组共用的树行：主体是按钮，行尾只留一个「更多」 */
+function rowHTML({ action, id, current, indent, chevron, open, lead, label, mono, count, menu, renaming }) {
+  const classes = `aw-row${indent ? ' aw-row-indent' : ''}`;
+  if (renaming) {
+    return `<div class="${classes}"><input class="aw-rename-input" id="renameInput" data-id="${id}" value="${esc(label)}" aria-label="重命名「${esc(label)}」" autocomplete="off"><button type="button" class="aw-iconbtn" data-action="commit-rename" data-id="${id}" aria-label="保存新名称" title="保存">${icon('check', 14)}</button><button type="button" class="aw-iconbtn" data-action="cancel-rename" aria-label="取消重命名" title="取消">${icon('x', 14)}</button></div>`;
+  }
+  return `<div class="${classes}"${current ? ' aria-current="true"' : ''}>
+    <button type="button" class="aw-row-main" data-action="${action}" data-id="${id}">
+      ${chevron ? `<span class="aw-chev${open ? ' open' : ''}" aria-hidden="true">${icon('chevron', 14)}</span>` : ''}
+      ${lead || ''}
+      <span class="aw-label">${mono ? '<span class="aw-mono">' : ''}${esc(label)}${mono ? '</span>' : ''}</span>
+      ${count ? `<span class="aw-count">${count}</span>` : ''}
+    </button>
+    ${menu ? `<button type="button" class="aw-iconbtn aw-idbtn" data-action="menu" data-menu="${menu}" data-id="${id}" aria-label="「${esc(label)}」的更多操作" title="更多">${icon('more', 14)}</button>` : ''}
+  </div>`;
+}
+
+function worklogCtxHTML() {
+  const wl = state.wl;
+  const programs = visible(DB.programs);
+  const tree = programs.map((program) => {
+    const versions = programVersions(program.id);
+    const open = !wl.collapsed[program.id];
+    const group = rowHTML({
+      action: 'toggle-program', id: program.id, chevron: versions.length > 0, open,
+      lead: icon('folder', 14), label: program.name, count: versions.length ? `${versions.length} 版本` : '',
+      menu: 'program', renaming: wl.renaming === program.id,
+    });
+    if (!open || !versions.length) return `<li>${group}</li>`;
+    const rows = versions.map((version) => rowHTML({
+      action: 'pick-version', id: version.id, current: wl.scope === version.id, indent: true,
+      mono: true, label: version.name, count: `${versionEntries(version.id).length} 条`,
+      menu: 'version', renaming: wl.renaming === version.id,
+    }));
+    return `<li>${group}<ul class="aw-row-children">${rows.map((row) => `<li>${row}</li>`).join('')}</ul></li>`;
+  }).join('');
+  const hint = tree ? '' : '<li><p class="aw-ctx-hint"><span>还没有建设主题，点上方「新建主题」开始。</span></p></li>';
+  // 取不到数据时只留提示：同时列出（可能过期的）主题树会自相矛盾
+  if (state.scene === 'error') {
+    return ctxHeadHTML('工作记录') + `<div class="aw-ctx-body"><p class="aw-ctx-hint">${icon('alert', 14)}<span>连不上后端，主题列表取不到。重试成功后恢复。</span></p></div>`;
+  }
+  return ctxHeadHTML('工作记录') + `<div class="aw-ctx-body">
+    <ul class="aw-tree">
+      <li><div class="aw-row"${wl.scope === 'recent' ? ' aria-current="true"' : ''}><button type="button" class="aw-row-main" data-action="pick-recent">${icon('history', 14)}<span class="aw-label">最近</span><span class="aw-count">${visible(DB.entries).length}</span></button></div></li>
+      <li><div class="aw-tree-section"><span>建设主题</span><button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="new-program">${icon('plus', 14)}新建主题</button></div></li>
+      ${tree}${hint}
+    </ul>
+    <div class="aw-ctx-actions-row"><button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="new-version"${programs.length ? '' : ' disabled'}>${icon('plus', 14)}新建版本</button></div>
+  </div>`;
+}
+
+function conclusionCtxHTML() {
+  const cards = visible(DB.conclusions);
+  const groups = [
+    { key: 'all', label: '全部', iconName: 'conclusion', count: cards.length },
+    { key: 'personal', label: '个人', iconName: 'star', count: cards.filter((card) => card.scope === 'personal').length },
+    ...[...new Set(cards.filter((card) => card.scope !== 'personal').map((card) => card.project))]
+      .map((name) => ({ key: name, label: name, iconName: 'folder', count: cards.filter((card) => card.project === name).length })),
+  ];
+  const rows = groups.map((group) => `<li><div class="aw-row"${state.cc.group === group.key ? ' aria-current="true"' : ''}><button type="button" class="aw-row-main" data-action="cc-group" data-group="${esc(group.key)}">${icon(group.iconName, 14)}<span class="aw-label">${esc(group.label)}</span><span class="aw-count">${group.count}</span></button></div></li>`).join('');
+  return ctxHeadHTML('结论') + `<div class="aw-ctx-body">
+    <div class="aw-tree-section"><span>范围</span></div>
+    <ul class="aw-tree">${rows}</ul>
+  </div>
+  <p class="aw-ctx-note">结论由 AI 通过 record_conclusion 写入，在页面里可以追加新版、改信息。</p>`;
+}
+
+const KN_MODES = [['category', '分类'], ['version', '版本'], ['project', '项目'], ['stage', '阶段']];
+const docSearchText = (doc) => [doc.title, stripTags(doc.body), doc.tags.join(' ')].join('\n');
+
+/** 按当前组织方式给文档分组；搜索与筛选在这里生效，左侧树只留命中的分支 */
+function knowledgeGroups() {
+  const kn = state.kn;
+  const needle = kn.q.trim().toLowerCase();
+  const labelOf = {
+    category: (doc) => doc.folder,
+    version: (doc) => doc.version || '未关联版本',
+    project: (doc) => doc.project || '未关联项目',
+    stage: (doc) => STAGES[doc.stage] || '未标阶段',
+  }[kn.mode];
+  const docs = visible(DB.docs).filter((doc) => (!kn.favOnly || doc.favorite)
+    && (!kn.recentOnly || Date.now() - doc.ts < RECENT_DAYS * 24 * HOUR)
+    && (!needle || docSearchText(doc).toLowerCase().includes(needle)));
+  const groups = new Map();
+  docs.forEach((doc) => {
+    const key = labelOf(doc);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(doc);
+  });
+  return groups;
+}
+
+function knowledgeCtxHTML() {
+  const kn = state.kn;
+  const groups = knowledgeGroups();
+  const tree = [...groups].map(([key, docs]) => {
+    const open = kn.expanded[key] !== false;
+    const group = rowHTML({ action: 'toggle-kn-group', id: key, chevron: true, open, lead: icon('folder', 14), label: key, count: `${docs.length} 篇` });
+    if (!open) return `<li>${group}</li>`;
+    const rows = docs.map((doc) => `<li><div class="aw-row aw-row-indent"${kn.doc === doc.id ? ' aria-current="true"' : ''}><button type="button" class="aw-row-main" data-action="pick-doc" data-id="${doc.id}">${icon('file', 14)}<span class="aw-label">${esc(doc.title)}</span>${doc.favorite ? `<span title="已收藏">${iconFill('star', 12)}</span>` : ''}</button></div></li>`);
+    return `<li>${group}<ul class="aw-row-children">${rows.join('')}</ul></li>`;
+  }).join('');
+  const extra = `<button type="button" class="aw-iconbtn" data-action="new-doc" aria-label="新建文档" title="新建文档">${icon('plus')}</button>`;
+  return ctxHeadHTML(`知识库 <span class="aw-count">${visible(DB.docs).length} 篇</span>`, extra) + `
+    <div class="aw-ctx-modes"><div class="aw-seg" role="group" aria-label="组织方式">${KN_MODES.map(([key, label]) => `<button type="button" data-action="kn-mode" data-mode="${key}" aria-pressed="${kn.mode === key}">${label}</button>`).join('')}</div></div>
+    <div class="aw-ctx-body">${tree ? `<ul class="aw-tree">${tree}</ul>` : '<p class="aw-ctx-hint"><span>没有匹配的文档。</span></p>'}
+      <div class="aw-ctx-actions-row">
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="kn-collapse-all">收起</button>
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="kn-expand-all">展开</button>
+        <span class="aw-spacer"></span>
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="kn-import" title="导入文件或文件夹">${icon('upload', 14)}导入</button>
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="kn-export" title="导出为 zip">${icon('download', 14)}导出</button>
+      </div>
+    </div>`;
+}
+
+function ctxInnerHTML() {
+  if (state.scene === 'loading') {
+    return ctxHeadHTML(VIEWS[state.view].label) + `<div class="aw-ctx-body" role="status" aria-label="正在加载">${'<div class="aw-skel"></div>'.repeat(6)}</div>`;
+  }
+  return { worklog: worklogCtxHTML, conclusion: conclusionCtxHTML, knowledge: knowledgeCtxHTML }[state.view]();
+}
+
+/* ================= 顶栏：回答「我在找什么」+ 这一个主操作 ================= */
+function searchBox(field, value, placeholder, label) {
+  return `<div class="aw-search${value ? ' has-value' : ''}" role="search">${icon('search', 16)}<input type="search" data-field="${field}" value="${esc(value)}" placeholder="${placeholder}" aria-label="${label}" autocomplete="off"><button type="button" class="aw-iconbtn aw-search-clear" data-action="clear-search" aria-label="清除搜索">${icon('x', 14)}</button></div>`;
+}
+
+const filterButton = (count) => `<button type="button" class="aw-btn aw-btn-outline" data-action="filter" aria-expanded="${state.pop === 'filter'}">${icon('filter', 14)}筛选${count ? `<span class="aw-filter-count" aria-label="${count} 个生效的筛选">${count}</span>` : ''}</button>`;
+
+function topbarHTML({ title, crumb = '', search = '', tools = '', primary = '' }) {
+  return `<header class="aw-topbar">
+    <button type="button" class="aw-iconbtn aw-ctx-toggle" data-action="open-ctx" aria-label="打开列表">${icon('list')}</button>
+    <div class="aw-topbar-title"><h1 title="${esc(stripTags(title))}">${title}</h1>${crumb ? `<span class="aw-crumb">${crumb}</span>` : ''}</div>
+    ${search}${tools}${primary}
+  </header>`;
+}
+
+function worklogTopbarHTML() {
+  const { scope, q, project, stage } = state.wl;
+  const version = scope === 'recent' ? null : versionById(scope);
+  const program = version ? programById(version.programId) : null;
+  const title = version ? `<span class="aw-title-mono">${esc(version.name)}</span>` : '最近记录';
+  return topbarHTML({
+    title, crumb: esc(crumbText()),
+    search: searchBox('wl.q', q, '搜索记录：标题、内容、文件路径', '搜索工作记录'),
+    tools: filterButton([project, stage].filter(Boolean).length)
+      + (version ? `<button type="button" class="aw-btn aw-btn-outline" data-action="handoff" data-id="${version.id}">${icon('terminal', 14)}给 AI 的指令</button>` : ''),
+    primary: `<button type="button" class="aw-btn aw-btn-primary" data-action="new-entry"${version ? ` data-id="${version.id}"` : ''}>${icon('plus', 14)}记一条</button>`,
+  });
+}
+
+function conclusionTopbarHTML() {
+  const { q, stage, group } = state.cc;
+  return topbarHTML({
+    title: '结论',
+    crumb: esc(crumbText()),
+    search: searchBox('cc.q', q, '搜索标题与历史结论', '搜索结论'),
+    tools: filterButton(stage ? 1 : 0),
+    primary: `<button type="button" class="aw-btn aw-btn-primary" data-action="new-card">${icon('plus', 14)}新建结论</button>`,
+  });
+}
+
+function knowledgeTopbarHTML() {
+  const kn = state.kn;
+  const doc = visible(DB.docs).find((item) => item.id === kn.doc) || null;
+  const filters = [kn.favOnly, kn.recentOnly].filter(Boolean).length;
+  const editingTools = `<span class="aw-save" data-state="dirty" role="status">有未保存的修改</span>
+    <button type="button" class="aw-btn aw-btn-primary" data-action="save-doc">保存<span class="aw-kbd">Ctrl S</span></button>
+    <button type="button" class="aw-btn aw-btn-ghost" data-action="cancel-edit">放弃</button>`;
+  const readingTools = doc ? `
+    <button type="button" class="aw-iconbtn" data-action="toggle-fav" data-id="${doc.id}" aria-pressed="${doc.favorite}" aria-label="${doc.favorite ? '取消收藏' : '收藏'}" title="${doc.favorite ? '取消收藏' : '收藏'}">${iconFill('star', 16)}</button>
+    <button type="button" class="aw-btn aw-btn-outline" data-action="toggle-edit" data-id="${doc.id}">${icon('pencil', 14)}编辑</button>
+    <button type="button" class="aw-iconbtn" data-action="menu" data-menu="doc" data-id="${doc.id}" aria-label="文档的更多操作" title="更多">${icon('more')}</button>` : '';
+  return topbarHTML({
+    title: doc ? esc(doc.title) : '知识库',
+    crumb: esc(crumbText()),
+    search: searchBox('kn.q', kn.q, '搜索文档：标题、正文、标签', '搜索知识库'),
+    tools: filterButton(filters) + (doc ? (kn.editing ? editingTools : readingTools) : ''),
+    primary: doc ? '' : `<button type="button" class="aw-btn aw-btn-primary" data-action="new-doc">${icon('plus', 14)}新建文档</button>`,
+  });
+}
+
+function mindmapTopbarHTML() {
+  return topbarHTML({
+    title: '思维导图',
+    crumb: esc(crumbText()),
+    search: searchBox('mm.q', state.mm.q, '搜索导图', '搜索思维导图'),
+    primary: `<button type="button" class="aw-btn aw-btn-primary" data-action="mm-new">${icon('plus', 14)}新建导图</button>`,
+  });
+}
+
+/* ================= 空态 / 错误 / 加载：三种状态各有出路 ================= */
+function stateHTML({ title, text, actions = '', steps = '', aside = '', error = false, small = false }) {
+  return `<section class="aw-state${error ? ' aw-state-error' : ''}${small ? ' aw-state-sm' : ''}"${error ? ' role="alert"' : ''} aria-label="${esc(title)}">
+    <h2>${esc(title)}</h2>
+    <p>${text}</p>
+    ${steps}${aside}
+    ${actions ? `<div class="aw-actions">${actions}</div>` : ''}
+  </section>`;
+}
+
+const errorStateHTML = () => stateHTML({
+  title: '连不上后端服务',
+  error: true,
+  text: '页面打开了，但记录数据取不到。通常是后端进程没有启动，或者刚升级完还在重启。',
+  aside: '<p>开发模式下在项目根目录执行 <code class="aw-cmd-inline">npm run dev</code>；插件里完全退出 uTools 再打开一次。</p>',
+  actions: `<button type="button" class="aw-btn aw-btn-primary" data-action="refresh">${icon('refresh', 14)}重试</button>`,
+});
+
+const noResultHTML = (title, text, ...actions) => stateHTML({ title, text, actions: actions.join(''), small: true });
+const clearButton = (label, action = 'clear-search') => `<button type="button" class="aw-btn aw-btn-outline" data-action="${action}">${icon('x', 14)}${label}</button>`;
+
+function skeletonHTML(kind) {
+  const card = '<div class="aw-skel-card"><div class="aw-skel aw-skel-title"></div><div class="aw-skel aw-skel-line"></div><div class="aw-skel aw-skel-line short"></div></div>';
+  const body = kind === 'doc'
+    ? '<div class="aw-skel-card"><div class="aw-skel aw-skel-title"></div><div class="aw-skel aw-skel-line"></div><div class="aw-skel aw-skel-line"></div><div class="aw-skel aw-skel-line short"></div><div class="aw-skel aw-skel-line"></div><div class="aw-skel aw-skel-line short"></div></div>'
+    : card.repeat(3);
+  return `<div role="status" aria-label="正在加载">${body}</div>`;
+}
+
+/* ================= 渲染入口 ================= */
+function contentInnerHTML() {
+  if (state.scene === 'error') return errorStateHTML();
+  if (state.view === 'mindmap' && state.mm.open) return '';
+  const topbar = { worklog: worklogTopbarHTML, conclusion: conclusionTopbarHTML, knowledge: knowledgeTopbarHTML, mindmap: mindmapTopbarHTML }[state.view]();
+  const page = { worklog: worklogPageHTML, conclusion: conclusionPageHTML, knowledge: knowledgePageHTML, mindmap: mindmapPageHTML }[state.view]();
+  return `${topbar}<div class="aw-page" id="page">${page}</div>`;
+}
+
+function renderAll() {
+  const hasCtx = VIEWS[state.view].ctx;
+  const editor = state.view === 'mindmap' && state.mm.open ? mindmapEditorHTML() : '';
+  shellEl.innerHTML = `${navHTML()}<div class="aw-body">${hasCtx ? `<aside class="aw-ctx" id="ctx">${ctxInnerHTML()}</aside><div class="aw-scrim" data-action="close-ctx" aria-hidden="true"></div>` : ''}<main class="aw-content" id="content" tabindex="-1">${contentInnerHTML()}</main>${editor}</div>`;
+  awEl.classList.toggle('has-ctx', hasCtx);
+  awEl.dataset.ctxOpen = String(state.ctxOpen);
+  if (!overlayEl.firstElementChild) overlayEl.innerHTML = '<div id="popups"></div><div id="toastHost"></div>';
+  renderOverlay();
+  syncHash();
+  document.getElementById('page')?.classList.add('aw-reveal');
+}
+
+const renderCtx = () => { document.getElementById('ctx').innerHTML = ctxInnerHTML(); syncHash(); };
+// reveal 只给「这一次刚展开」的区域加进入动效，用完即清，切换版本等重绘不再闪一次
+const renderPage = () => {
+  document.getElementById('page').innerHTML = ({ worklog: worklogPageHTML, conclusion: conclusionPageHTML, knowledge: knowledgePageHTML, mindmap: mindmapPageHTML })[state.view]();
+  state.reveal = '';
+  syncHash();
+};
+// 面板是否滑入由外壳上的 data-panel 决定：漏写会让它停在屏幕外，聚焦时还会把外壳滚偏
+let panelAnimated = false;   // 面板已经滑入过就不再重播，切标签页重绘时不闪
+const renderOverlay = () => {
+  // 退场刚结束时只更新状态：退场的节点先留着（已隐藏），下次真正渲染浮层时再换掉
+  if (suppressOverlayRender) { syncHash(); return; }
+  const entering = !!state.panel && !panelAnimated;
+  if (entering) awEl.dataset.panel = 'false';
+  document.getElementById('popups').innerHTML = overlayHTML();
+  positionFloats();
+  syncHash();
+  if (!state.panel) { panelAnimated = false; awEl.dataset.panel = 'false'; return; }
+  // 先以收起状态插入，下一帧再放开属性，过渡才会真正播放
+  if (entering) requestAnimationFrame(() => { awEl.dataset.panel = 'true'; panelAnimated = true; });
+  else awEl.dataset.panel = 'true';
+};
+
+function renderContent() {
+  const content = document.getElementById('content');
+  const editor = state.view === 'mindmap' && state.mm.open ? mindmapEditorHTML() : '';
+  const oldEditor = shellEl.querySelector('.aw-mm-editor');
+  if (oldEditor) oldEditor.remove();
+  const scrollTop = content.scrollTop;
+  content.innerHTML = contentInnerHTML();
+  content.scrollTop = scrollTop;
+  if (editor) content.insertAdjacentHTML('afterend', editor);
+  syncHash();
+}
+
+/** 重绘后把键盘焦点还给原来那个控件：列表重绘不能把焦点丢到页面顶部 */
+function rerender(render, scopeSelector) {
+  const active = document.activeElement;
+  const signature = active && active.dataset && active.dataset.action ? signatureOf(active) : '';
+  render();
+  const scope = document.querySelector(scopeSelector);
+  const target = signature && scope ? scope.querySelector(signature) : null;
+  if (target) target.focus({ preventScroll: true });
+}
+
+/* ================= 工作记录 ================= */
+const COLLAPSED_BLOCKS = 2; // 收起时只露「需求 / 方案」两节，其余等展开
+const entrySearchText = (entry) => [
+  entry.title, entry.id,
+  ...entry.blocks.flatMap((block) => [block.text || '', ...(block.list || [])]),
+  ...entry.files.map((file) => file.path),
+].join('\n');
+
+function worklogItems() {
+  const { scope, q, project, stage } = state.wl;
+  const needle = needleOf(q);
+  return visible(DB.entries)
+    .filter((entry) => scope === 'recent' || entry.versionId === scope)
+    .filter((entry) => !project || entry.project === project)
+    .filter((entry) => !stage || entry.stage === stage)
+    .filter((entry) => !needle || entrySearchText(entry).match(needle))
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, scope === 'recent' ? RECENT_LIMIT : Infinity);
+}
+
+function firstUseHTML() {
+  const steps = `<ol class="aw-steps">
+    <li class="aw-step"><span class="aw-step-n">1</span><b>建主题与版本</b>在左侧点「新建主题」，一个主题下可以挂多个版本。</li>
+    <li class="aw-step"><span class="aw-step-n">2</span><b>把指令发给 AI</b>版本旁的「给 AI 的指令」复制即用，里面已经带好 versionId。</li>
+    <li class="aw-step"><span class="aw-step-n">3</span><b>回到这里回溯</b>按主题、版本、项目筛选，diff 直接在页面里看。</li>
+  </ol>`;
+  return stateHTML({
+    title: '还没有建设主题',
+    text: '先建「主题 → 版本」，再把指令发给 AI。AI 干完活会自动把工作记到对应版本下，你随时回到这里回溯。',
+    steps,
+    actions: `<button type="button" class="aw-btn aw-btn-primary" data-action="new-program">${icon('plus', 14)}新建主题</button><button type="button" class="aw-btn aw-btn-outline" data-action="open-panel" data-panel="guide">看看 AI 怎么用</button>`,
+  });
+}
+
+function worklogPageHTML() {
+  if (state.scene === 'loading') return skeletonHTML('list');
+  const wl = state.wl;
+  // 选中的版本被删除后回到「最近」，不让页面停在失效的范围上
+  if (wl.scope !== 'recent' && !versionById(wl.scope)) wl.scope = 'recent';
+  const version = wl.scope === 'recent' ? null : versionById(wl.scope);
+  if (visible(DB.programs).length === 0 && !version) return firstUseHTML();
+  const items = worklogItems();
+  if (!items.length) {
+    if (wl.q.trim() || wl.project || wl.stage) {
+      return noResultHTML('没有匹配的记录', '换个关键词，或者把筛选清掉再看。', clearButton('清除搜索'), clearButton('清除筛选', 'clear-filters'));
+    }
+    if (version) {
+      return noResultHTML(`版本 ${version.name} 还没有记录`, '把「给 AI 的指令」发给 AI，它干完活会记到这里；也可以先手工记一条。',
+        `<button type="button" class="aw-btn aw-btn-outline" data-action="handoff" data-id="${version.id}">${icon('terminal', 14)}给 AI 的指令</button>`,
+        `<button type="button" class="aw-btn aw-btn-primary" data-action="new-entry" data-id="${version.id}">${icon('plus', 14)}记一条</button>`);
+    }
+    return noResultHTML('还没有记录', '在左侧选一个版本，把「给 AI 的指令」发给 Claude Code 或 ZCode，AI 干完活就会自动记录。',
+      `<button type="button" class="aw-btn aw-btn-outline" data-action="open-panel" data-panel="guide">${icon('terminal', 14)}看看 AI 怎么用</button>`);
+  }
+  if (version) return items.map((entry) => entryHTML(entry)).join('');
+  // 「最近」跨版本，按天分组并带上主题 / 版本，才知道每条属于哪件事
+  const days = new Map();
+  items.forEach((entry) => {
+    const key = dayKey(entry.ts);
+    if (!days.has(key)) days.set(key, []);
+    days.get(key).push(entry);
+  });
+  return [...days].map(([day, list]) => `<section class="aw-day" aria-label="${day}的记录"><h2 class="aw-day-title">${day}</h2>${list.map((entry) => entryHTML(entry, true)).join('')}</section>`).join('');
+}
+
+const blockHTML = (block, clamp = false) => `<dt>${esc(block.label)}</dt><dd${clamp ? ' class="aw-clamp"' : ''}>${block.list ? `<ul>${block.list.map((item) => `<li>${inline(item)}</li>`).join('')}</ul>` : inline(block.text)}</dd>`;
+
+function filesHTML(entry) {
+  const files = entry.files.map((file) => `<div class="aw-file">${icon('file', 14)}<span class="aw-file-path">${esc(file.path)}<span class="aw-muted">:${esc(file.range)}</span></span><button type="button" class="aw-iconbtn aw-idbtn" data-action="copy-path" data-path="${esc(file.path)}" aria-label="复制路径 ${esc(file.path)}" title="复制路径">${icon('copy', 12)}</button></div>`).join('');
+  return `<h3>涉及的文件 · ${entry.files.length}</h3>${files}${entry.diff ? diffHTML(entry.diff) : ''}`;
+}
+
+function diffHTML(diff) {
+  const lines = diff.lines.map(([kind, text]) => `<span class="aw-diff-line ${kind}">${esc(text)}</span>`).join('');
+  return `<div class="aw-diff"><div class="aw-diff-head"><span>${esc(diff.path)}</span><span><span class="aw-add">+${diff.add}</span> <span class="aw-del">−${diff.del}</span></span></div><pre><code>${lines}</code></pre></div>`;
+}
+
+function entryFootLabel(entry) {
+  const parts = [];
+  if (entry.files.length) parts.push(`涉及文件 ${entry.files.length}`);
+  if (entry.diff) parts.push(`diff <span class="aw-add">+${entry.diff.add}</span> <span class="aw-del">−${entry.diff.del}</span>`);
+  if (!parts.length) parts.push('展开全文');
+  return parts.join(' · ');
+}
+
+function entryHTML(entry, crumb = false) {
+  const open = !!state.wl.open[entry.id];
+  const version = entryVersion(entry);
+  const program = version ? programById(version.programId) : null;
+  const toggle = `data-action="toggle-entry" data-id="${entry.id}" aria-expanded="${open}"`;
+  const crumbHTML = crumb && program && version ? `<span>${esc(program.name)} / <span class="aw-mono">${esc(version.name)}</span></span>` : '';
+  const meta = `<div class="aw-entry-meta">${stageDot(entry.stage)}<span>${esc(entry.project || '个人')}</span>${crumbHTML}<span>${fmtWhen(entry.ts)}</span><button type="button" class="aw-id" data-action="copy-id" data-id="${entry.id}" title="复制 ID，让 AI 用 query_work 按条目定位">${icon('copy', 12)}${entry.id}</button>${entry.tags.map((tag) => `<span class="aw-tag">${esc(tag)}</span>`).join('')}</div>`;
+  const actions = `<div class="aw-entry-actions"><button type="button" class="aw-iconbtn" data-action="edit-entry" data-id="${entry.id}" aria-label="编辑这条记录" title="编辑">${icon('pencil')}</button><button type="button" class="aw-iconbtn aw-iconbtn-danger" data-action="delete-entry" data-id="${entry.id}" aria-label="删除这条记录，可以撤销" title="删除">${icon('trash')}</button></div>`;
+  const head = `<div class="aw-entry-head"><button type="button" class="aw-entry-toggle" ${toggle} aria-label="${open ? '收起' : '展开'}这条记录">${icon('chevron', 16)}</button><div class="aw-entry-heading"><h2 class="aw-entry-title"><button type="button" ${toggle}>${esc(entry.title)}</button></h2>${meta}</div>${actions}</div>`;
+  if (open) {
+    const side = entry.files.length || entry.diff ? `<aside class="aw-entry-side" aria-label="涉及的文件与改动">${filesHTML(entry)}</aside>` : '';
+    return `<article class="aw-entry open" aria-label="${esc(entry.title)}">${head}<div class="aw-entry-body${state.reveal === 'entry' ? ' aw-reveal' : ''}"><div class="aw-entry-body-main"><dl class="aw-blocks">${entry.blocks.map((block) => blockHTML(block)).join('')}</dl></div>${side}</div></article>`;
+  }
+  const hasMore = entry.blocks.length > COLLAPSED_BLOCKS || entry.files.length > 0 || !!entry.diff;
+  const foot = hasMore ? `<div class="aw-entry-foot"><button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" ${toggle}>${icon('chevron', 14)}${entryFootLabel(entry)}</button></div>` : '';
+  return `<article class="aw-entry" aria-label="${esc(entry.title)}">${head}<dl class="aw-blocks">${entry.blocks.slice(0, COLLAPSED_BLOCKS).map((block) => blockHTML(block, true)).join('')}</dl>${foot}</article>`;
+}
+
+/* ================= 结论 ================= */
+const revText = (rev) => [stripTags(rev.decision), stripTags(rev.data), stripTags(rev.todo), rev.note].join('\n');
+const excerpt = (html) => {
+  const text = stripTags(html).replace(/\s+/g, ' ').trim();
+  return text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text;
+};
+const EXCERPT_LENGTH = 120;
+
+/** 关键词只出现在旧版本里时返回那个版本号：卡片展开后直接定位到命中的版本 */
+function matchedRevOf(card, needle) {
+  const latest = latestRev(card);
+  if (!needle || !latest) return null;
+  const hit = [...card.revisions].reverse().find((rev) => revText(rev).match(needle));
+  return hit && hit.rev !== latest.rev ? hit.rev : null;
+}
+
+function conclusionCards() {
+  const { group, q, stage } = state.cc;
+  const needle = needleOf(q);
+  return visible(DB.conclusions)
+    .filter((card) => (group === 'all' ? true : group === 'personal' ? card.scope === 'personal' : card.project === group))
+    .filter((card) => !stage || latestRev(card)?.stage === stage)
+    .filter((card) => !needle || card.revisions.some((rev) => revText(rev).match(needle)));
+}
+
+function conclusionPageHTML() {
+  if (state.scene === 'loading') return skeletonHTML('list');
+  const cc = state.cc;
+  const cards = conclusionCards();
+  if (!cards.length) {
+    if (cc.q.trim() || cc.stage) {
+      return noResultHTML('没有匹配的结论', '搜索会连历史版本一起找；换个词，或者把筛选清掉。', clearButton('清除搜索'), clearButton('清除筛选', 'clear-filters'));
+    }
+    if (!visible(DB.conclusions).length) {
+      return stateHTML({
+        title: '还没有结论',
+        text: '和 AI 讨论出结论后，说一句「把这个结论记到 ai-task-flow」。AI 会通过 record_conclusion 写进来，带上项目、版本、关键数据和代码位置。',
+        actions: `<button type="button" class="aw-btn aw-btn-primary" data-action="copy-sample">${icon('copy', 14)}复制这句话</button><button type="button" class="aw-btn aw-btn-outline" data-action="new-card">${icon('plus', 14)}自己新建一条</button>`,
+      });
+    }
+    return noResultHTML('这个范围还没有结论', '在左侧换一个范围，或者把筛选清掉。', clearButton('查看全部', 'cc-all'));
+  }
+  const needle = needleOf(cc.q);
+  return cards.map((card) => conclusionCardHTML(card, matchedRevOf(card, needle))).join('');
+}
+
+const stageOptions = (selected, emptyLabel = '不标阶段') => `<option value="">${emptyLabel}</option>${Object.entries(STAGES).map(([key, label]) => `<option value="${key}"${key === selected ? ' selected' : ''}>${label}</option>`).join('')}`;
+
+/** 折叠区间的开合记在 state 里：切换版本重绘后，用户打开过的区块不会自己合上 */
+function sectionHTML(card, key, title, body, defaultOpen) {
+  const id = `${card.id}:${key}`;
+  const open = state.cc.details[id] ?? defaultOpen;
+  return `<details data-detail="${id}"${open ? ' open' : ''}><summary>${icon('chevron', 14)}${title}</summary><div class="aw-prose">${body}</div></details>`;
+}
+
+const refHTML = (ref) => `<div class="aw-ref"><span>${esc(ref.path)}<span class="aw-muted">:${esc(ref.range)}</span></span>${ref.note ? `<span class="aw-ref-note">${esc(ref.note)}</span>` : ''}<button type="button" class="aw-iconbtn" data-action="copy-path" data-path="${esc(ref.path)}" aria-label="复制路径 ${esc(ref.path)}" title="复制路径">${icon('copy', 12)}</button></div>`;
+
+function cardEditHTML(card) {
+  const form = state.form;
+  return `<form class="aw-form" data-form="rev" data-id="${card.id}" novalidate aria-label="追加新版">
+    <div><h3>${latestRev(card) ? `追加新版 · rev ${latestRev(card).rev + 1}` : '写下第一版 · rev 1'}</h3><p class="aw-muted">旧版本原样留在右侧「演进」里，不会被覆盖。</p></div>
+    <div class="aw-form-row">
+      <div class="aw-field"><label for="rev_note">这一版改了什么</label><input class="aw-input" id="rev_note" data-field="form.note" data-validate="required" data-message="写一句变更说明，演进列表靠它区分版本" value="${esc(form.note || '')}" aria-describedby="rev_note_err"><span class="aw-error" id="rev_note_err" hidden></span></div>
+      <div class="aw-field"><label for="rev_stage">阶段</label><select class="aw-select" id="rev_stage" data-field="form.stage">${stageOptions(form.stage)}</select></div>
+    </div>
+    <div class="aw-field"><label for="rev_decision">结论</label><textarea class="aw-textarea aw-textarea-prose" id="rev_decision" data-field="form.decision" data-validate="required" data-message="结论不能为空" aria-describedby="rev_decision_err">${esc(form.decision || '')}</textarea><span class="aw-error" id="rev_decision_err" hidden></span></div>
+    <div class="aw-field"><label for="rev_data">关键数据（可选）</label><textarea class="aw-textarea aw-textarea-prose aw-textarea-sm" id="rev_data" data-field="form.data">${esc(form.data || '')}</textarea></div>
+    <div class="aw-actions"><button type="submit" class="aw-btn aw-btn-primary">保存为 rev ${(latestRev(card)?.rev || 0) + 1}</button><button type="button" class="aw-btn aw-btn-ghost" data-action="cancel-rev">取消</button></div>
+  </form>`;
+}
+
+function timelineHTML(card, rev, active) {
+  return `<li><button type="button" data-action="pick-rev" data-id="${card.id}" data-rev="${rev.rev}" aria-current="${active}" aria-label="rev ${rev.rev}，${fmtWhen(rev.ts)}，${esc(rev.note)}">
+    <span class="aw-tl-rev">rev ${rev.rev}${active ? ' · 正在看' : ''}</span>
+    <span class="aw-tl-meta">${stageDot(rev.stage)}<span>${fmtWhen(rev.ts)}</span><span>${esc(rev.tool)}</span></span>
+    <span class="aw-tl-note">${esc(rev.note)}</span>
+  </button></li>`;
+}
+
+function cardDetailHTML(card, matchedRev) {
+  const latest = latestRev(card) || null;
+  // 默认看最新版；搜索命中旧版时先看命中版；点过演进条目后以点的为准
+  const rev = card.revisions.find((item) => item.rev === state.cc.rev[card.id])
+    || card.revisions.find((item) => item.rev === matchedRev) || latest;
+  const isLatest = !latest || rev.rev === latest.rev;
+  const refs = rev ? (rev.refs || []) : [];
+  const main = state.cc.editing === card.id ? cardEditHTML(card) : (rev ? `
+    <h3>结论</h3><div class="aw-prose">${rev.decision}</div>
+    ${rev.data ? sectionHTML(card, 'data', '关键数据', rev.data, true) : ''}
+    ${rev.todo && rev.todo !== '<p>无</p>' ? sectionHTML(card, 'todo', '待办', rev.todo, false) : ''}
+    ${refs.length ? sectionHTML(card, 'refs', '代码位置', `<div class="aw-ref-list">${refs.map(refHTML).join('')}</div>`, true) : ''}`
+    : '<p class="aw-muted">还没有版本。点「追加新版」写下第一条结论。</p>');
+  const timeline = card.revisions.length
+    ? `<ol class="aw-tl">${[...card.revisions].reverse().map((item) => timelineHTML(card, item, item.rev === rev.rev)).join('')}</ol>`
+    : '<p class="aw-muted">保存后这里出现 rev 1。</p>';
+  return `<div class="aw-cc-detail${state.reveal === 'card' ? ' aw-reveal' : ''}">
+    <div class="aw-cc-main">
+      ${isLatest ? '' : `<div class="aw-history-note" role="status">${icon('history', 14)}<span>正在看 rev ${rev.rev} 的结论，最新是 rev ${latest.rev}</span><button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="pick-rev" data-id="${card.id}" data-rev="${latest.rev}">回到最新</button></div>`}
+      ${main}
+    </div>
+    <aside class="aw-cc-side" aria-label="版本演进与操作">
+      <h3>演进 · ${card.revisions.length} 版</h3>
+      ${timeline}
+      <div class="aw-cc-actions">
+        <button type="button" class="aw-btn aw-btn-outline aw-btn-sm" data-action="append-rev" data-id="${card.id}">${icon('plus', 14)}追加新版</button>
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="edit-meta" data-id="${card.id}">改信息</button>
+        <button type="button" class="aw-btn aw-btn-ghost aw-btn-sm aw-btn-danger-text" data-action="delete-card" data-id="${card.id}">删除</button>
+      </div>
+    </aside>
+  </div>`;
+}
+
+function conclusionCardHTML(card, matchedRev) {
+  const open = state.cc.open === card.id;
+  const latest = latestRev(card) || null;
+  const toggle = `data-action="toggle-card" data-id="${card.id}" aria-expanded="${open}"`;
+  const meta = `<div class="aw-entry-meta">${stageDot(latest?.stage)}<span>${esc(card.project || '个人')}</span>${card.version ? `<span class="aw-mono">${esc(card.version)}</span>` : ''}<span>${esc(card.conversation)}</span>${latest ? `<span>${fmtWhen(latest.ts)}</span><span class="aw-mono">rev ${latest.rev}</span>` : ''}${card.tags.map((tag) => `<span class="aw-tag">${esc(tag)}</span>`).join('')}${matchedRev ? `<span class="aw-hit">搜索命中 rev ${matchedRev}</span>` : ''}</div>`;
+  return `<article class="aw-cc" aria-label="${esc(card.title)}">
+    <div class="aw-cc-head">
+      <div class="aw-cc-heading"><h2 class="aw-cc-title"><button type="button" class="aw-cc-open" ${toggle}>${esc(card.title)}</button></h2>${meta}${open || !latest ? '' : `<p class="aw-cc-excerpt">${esc(excerpt(latest.decision))}</p>`}</div>
+      <button type="button" class="aw-iconbtn aw-cc-toggle" ${toggle} aria-label="${open ? '收起' : '展开'}结论卡">${icon('chevron', 16)}</button>
+    </div>
+    ${open ? cardDetailHTML(card, matchedRev) : ''}
+  </article>`;
+}
+
+/* ================= 知识库 ================= */
+const stripLeadingTitle = (body, title) => body.replace(/^<h1>[^<]*<\/h1>/, (h1) => (stripTags(h1).trim() === title.trim() ? '' : h1));
+/** 页面里按 Markdown 编辑、按 HTML 阅读：两个方向都用最小语法，够演示「编辑 → 保存 → 已保存」这条链 */
+function mdToHtml(src) {
+  const out = [];
+  let list = null;
+  const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  src.split(/\r?\n/).forEach((raw) => {
+    const line = raw.trimEnd();
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    const ordered = line.match(/^\d+\.\s+(.*)$/);
+    const quote = line.match(/^>\s?(.*)$/);
+    if (heading) { closeList(); out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`); return; }
+    if (bullet) { if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(bullet[1])}</li>`); return; }
+    if (ordered) { if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(ordered[1])}</li>`); return; }
+    if (quote) { closeList(); out.push(`<blockquote>${inline(quote[1])}</blockquote>`); return; }
+    closeList();
+    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  });
+  closeList();
+  return out.join('');
+}
+
+function htmlToSrc(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const text = (node) => node.innerHTML.replace(/<code>(.*?)<\/code>/g, '`$1`').replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  return [...tpl.content.childNodes].map((node) => {
+    const tag = node.tagName ? node.tagName.toLowerCase() : '';
+    if (/^h[1-3]$/.test(tag)) return `${'#'.repeat(Number(tag[1]))} ${text(node)}`;
+    if (tag === 'ul' || tag === 'ol') {
+      return [...node.children].map((li, index) => (tag === 'ul' ? `- ${text(li)}` : `${index + 1}. ${text(li)}`)).join('\n');
+    }
+    if (tag === 'blockquote') return `> ${text(node)}`;
+    return tag ? text(node) : node.textContent.trim();
+  }).filter(Boolean).join('\n\n');
+}
+
+function knowledgePageHTML() {
+  if (state.scene === 'loading') return skeletonHTML('doc');
+  const kn = state.kn;
+  const all = visible(DB.docs);
+  if (!all.length) {
+    const steps = `<ol class="aw-steps">
+      <li class="aw-step"><span class="aw-step-n">1</span><b>让 AI 写</b>对 AI 说「把这篇存进 ai-task-flow 知识库，分类到技术方案」，AI 会通过 save_to_knowledge 写入。</li>
+      <li class="aw-step"><span class="aw-step-n">2</span><b>导入现有文件夹</b>左下角「导入」支持多选与整个文件夹，附件原样保留。</li>
+      <li class="aw-step"><span class="aw-step-n">3</span><b>新建一篇</b>从空白文档开始，保存后立刻能被搜到。</li>
+    </ol>`;
+    return stateHTML({
+      title: '知识库还是空的', text: '三种放进来的方式，选顺手的那个。', steps,
+      actions: `<button type="button" class="aw-btn aw-btn-primary" data-action="kn-import">${icon('upload', 14)}导入</button><button type="button" class="aw-btn aw-btn-outline" data-action="new-doc">${icon('plus', 14)}新建文档</button>`,
+    });
+  }
+  // 搜索 / 筛选生效时只认命中文档：当前文档被筛掉就顺着切到第一篇命中的
+  const filterActive = !!(kn.q.trim() || kn.favOnly || kn.recentOnly);
+  const hits = filterActive ? [...knowledgeGroups().values()].flat() : all;
+  const current = hits.find((item) => item.id === kn.doc) || hits[0] || null;
+  if (!current) {
+    return noResultHTML('没有匹配的文档', '左侧只列出命中的文档；换个词，或者把筛选清掉。', clearButton('清除搜索'), clearButton('清除筛选', 'clear-filters'));
+  }
+  kn.doc = current.id;
+  const meta = `<div class="aw-doc-meta"><span>${esc(current.folder)}</span>${current.project ? `<span>${esc(current.project)}</span>` : ''}${current.version ? `<span class="aw-mono">${esc(current.version)}</span>` : ''}${stageDot(current.stage)}<span>更新于 ${fmtWhen(current.ts)}</span><button type="button" class="aw-id" data-action="copy-id" data-id="${current.id}" title="复制 ID，让 AI 用 get_knowledge_doc 读取这篇">${icon('copy', 12)}${current.id}</button>${current.tags.map((tag) => `<span class="aw-tag">${esc(tag)}</span>`).join('')}</div>`;
+  const body = kn.editing
+    ? `<label class="aw-field"><span class="aw-sr-label">正文（Markdown）</span><textarea class="aw-textarea aw-doc-src" id="docSource" data-field="form.body" spellcheck="false">${esc(state.form.body || '')}</textarea></label>`
+    : `<div class="aw-prose">${stripLeadingTitle(current.body, current.title)}</div>`;
+  return `<article class="aw-doc" aria-label="${esc(current.title)}"><header class="aw-doc-head"><h2 class="aw-doc-title">${esc(current.title)}</h2>${meta}</header>${body}</article>`;
+}
+
+/* ================= 思维导图 ================= */
+function mindmapPageHTML() {
+  if (state.scene === 'loading') return `<div role="status" aria-label="正在加载"><div class="aw-mm-grid">${'<div class="aw-skel-card"></div>'.repeat(2)}</div></div>`;
+  const needle = needleOf(state.mm.q);
+  const maps = visible(DB.mindmaps).filter((map) => !needle || map.title.match(needle));
+  if (!maps.length) {
+    if (needle) return noResultHTML('没有匹配的导图', '换个词，或者清除搜索。', clearButton('清除搜索'));
+    return stateHTML({
+      title: '还没有思维导图', text: '适合把一个主题的结论摊开来看：先建一张，再用 Tab 加子节点。',
+      actions: `<button type="button" class="aw-btn aw-btn-primary" data-action="mm-new">${icon('plus', 14)}新建导图</button>`,
+    });
+  }
+  return `<div class="aw-mm-grid">${maps.map((map) => `
+    <article class="aw-mm-card" aria-label="${esc(map.title)}">
+      <h2><button type="button" data-action="mm-open" data-id="${map.id}">${esc(map.title)}</button></h2>
+      <p>${map.mode === 'canvas' ? '画布' : '树形'} · ${map.nodes} 个节点</p>
+      <p>更新于 ${fmtWhen(map.ts)}</p>
+      <div class="aw-mm-card-actions">
+        <button type="button" class="aw-btn aw-btn-outline aw-btn-sm" data-action="mm-open" data-id="${map.id}">打开</button>
+        <span class="aw-spacer"></span>
+        <button type="button" class="aw-iconbtn aw-iconbtn-danger" data-action="mm-delete" data-id="${map.id}" aria-label="删除导图「${esc(map.title)}」，可以撤销" title="删除">${icon('trash')}</button>
+      </div>
+    </article>`).join('')}</div>`;
+}
+
+const MAP_CONTENT = {
+  m_1: [['工作记录', ['主题 / 版本 / 条目', '双层锁写协议']], ['知识库', ['整库导入导出', 'MOC 索引']], ['思维导图', ['树形 / 画布']]],
+  m_2: [['工作记录', ['结论卡搜索定位']], ['知识库', ['MOC 自动生成']], ['发布', ['商店截图与自检']]],
+};
+const ROW_HEIGHT = 72;
+const NODE_HEIGHT = 36;
+const currentLabelOf = (map) => (MAP_CONTENT[map.id] || []).flatMap(([, children]) => children)[0] || '';
+
+/** 画布是静态示意：原型里只验证「列表 → 编辑器 → 两种模式」的进出与工具位置 */
+function mindmapSvgHTML(map) {
+  const root = { x: 40, w: 132 };
+  const branch = { x: 260, w: 120 };
+  const child = { x: 460, w: 168 };
+  const branches = MAP_CONTENT[map.id] || [];
+  const rows = branches.reduce((sum, [, children]) => sum + Math.max(children.length, 1), 0);
+  const centerOf = (row) => (420 - rows * ROW_HEIGHT) / 2 + row * ROW_HEIGHT + ROW_HEIGHT / 2;
+  const nodes = [];
+  const links = [];
+  let row = 0;
+  branches.forEach(([label, children]) => {
+    const list = children.length ? children : [null];
+    const centers = list.map((_item, index) => centerOf(row + index));
+    const branchCenter = centers.reduce((sum, value) => sum + value, 0) / centers.length;
+    links.push([root.x + root.w, 210, branch.x, branchCenter]);
+    list.forEach((text, index) => {
+      if (!text) return;
+      links.push([branch.x + branch.w, branchCenter, child.x, centers[index]]);
+      nodes.push([child.x, centers[index] - NODE_HEIGHT / 2, child.w, text]);
+    });
+    nodes.unshift([branch.x, branchCenter - NODE_HEIGHT / 2, branch.w, label]);
+    row += list.length;
+  });
+  const rect = ([x, y, width, text], index) => `<rect class="${index === 'root' ? 'aw-mm-root' : 'aw-mm-node'}" x="${x}" y="${y}" width="${width}" height="${NODE_HEIGHT}" rx="6"/><text x="${x + width / 2}" y="${y + NODE_HEIGHT / 2}" text-anchor="middle" dominant-baseline="central"${index === 'root' ? ' font-weight="600"' : ''}>${esc(text)}</text>`;
+  const link = ([x1, y1, x2, y2]) => `<path class="aw-mm-link" d="M${x1} ${y1} C ${x1 + 44} ${y1}, ${x2 - 44} ${y2}, ${x2} ${y2}"/>`;
+  return `<svg width="100%" height="100%" viewBox="0 0 740 420" role="img" aria-label="导图画布：${esc(map.title)}" data-full-bleed>
+    ${links.map(link).join('')}
+    ${rect([root.x, 210 - NODE_HEIGHT / 2, root.w, map.title], 'root')}
+    ${nodes.map((node) => rect(node)).join('')}
+  </svg>`;
+}
+
+function mindmapOutlineHTML(map) {
+  const current = currentLabelOf(map);
+  const items = (MAP_CONTENT[map.id] || []).map(([label, children]) => `<li>${esc(label)}<ul>${children.map((text) => `<li class="${text === current ? 'aw-mm-current' : ''}">${esc(text)}</li>`).join('')}</ul></li>`).join('');
+  return `<div class="aw-mm-outline"><h2>大纲</h2><ul>${items}</ul></div>`;
+}
+
+function mindmapEditorHTML() {
+  const map = DB.mindmaps.find((item) => item.id === state.mm.open);
+  if (!map) return '';
+  const modes = [['tree', '树形'], ['canvas', '画布']].map(([key, label]) => `<button type="button" data-action="mm-mode" data-mode="${key}" aria-pressed="${state.mm.mode === key}">${label}</button>`).join('');
+  return `<section class="aw-mm-editor" aria-label="思维导图编辑器">
+    <header class="aw-topbar">
+      <button type="button" class="aw-btn aw-btn-ghost" data-action="mm-close">${icon('arrowLeft', 14)}返回</button>
+      <div class="aw-topbar-title"><h1 title="${esc(map.title)}">${esc(map.title)}</h1><span class="aw-crumb">${map.nodes} 个节点</span></div>
+      <span class="aw-save" data-state="${state.mm.dirty ? 'dirty' : 'saved'}" role="status">${state.mm.dirty ? '有未保存的修改' : '已自动保存'}</span>
+      <div class="aw-seg" role="group" aria-label="编辑模式">${modes}</div>
+      <button type="button" class="aw-btn aw-btn-outline" data-action="mm-layout">${icon('layers', 14)}自动布局</button>
+      <button type="button" class="aw-btn aw-btn-primary" data-action="mm-save"${state.mm.dirty ? '' : ' disabled'}>${icon('check', 14)}保存</button>
+      <button type="button" class="aw-iconbtn" data-action="menu" data-menu="mindmap" data-id="${map.id}" aria-label="导图的更多操作" title="更多">${icon('more')}</button>
+    </header>
+    <div class="aw-mm-canvas${state.mm.mode === 'tree' ? ' is-tree' : ''}">${state.mm.mode === 'canvas' ? mindmapSvgHTML(map) : mindmapOutlineHTML(map)}</div>
+    <p class="aw-mm-hint">${state.mm.mode === 'canvas' ? '拖动空白处平移 · 滚轮缩放 · 双击空白处新建节点' : 'Enter 新建同级节点 · Tab 新建子节点 · 拖动节点调整层级'}</p>
+  </section>`;
+}
+
+/* ================= 浮层：对话框 / 侧滑面板 / 弹层 / 菜单 / 提示条 ================= */
+const BACKUP_DIR = '~/.ai-task-flow/worklog-backups/';
+const SAMPLE_PROMPT = '把刚才的结论记到 ai-task-flow，项目 <项目名>：\n结论、关键数据、待办、涉及文件';
+
+function fieldHTML(id, label, { type = 'text', name, value = '', validate = '', message = '', hint = '', placeholder = '', options = '' }) {
+  const attrs = `id="${id}" data-field="${name}" aria-describedby="${id}_err${hint ? ` ${id}_hint` : ''}"${validate ? ` data-validate="${validate}" data-message="${esc(message)}"` : ''}`;
+  let control;
+  if (type === 'select') control = `<select class="aw-select" ${attrs}>${options}</select>`;
+  else if (type === 'textarea') control = `<textarea class="aw-textarea aw-textarea-prose aw-textarea-sm" ${attrs}>${esc(value)}</textarea>`;
+  else control = `<input class="aw-input" type="${type}" ${attrs} value="${esc(value)}"${placeholder ? ` placeholder="${esc(placeholder)}"` : ''}>`;
+  return `<div class="aw-field"><label for="${id}">${label}</label>${control}${hint ? `<span class="aw-hint" id="${id}_hint">${hint}</span>` : ''}<span class="aw-error" id="${id}_err" hidden></span></div>`;
+}
+
+const dialogShell = (className, inner, alert = false) => `<div class="aw-modal"><div class="aw-dialog${className ? ` ${className}` : ''}" ${alert ? 'role="alertdialog" aria-describedby="dlgDesc"' : 'role="dialog"'} aria-modal="true" aria-labelledby="dlgTitle">${inner}</div></div>`;
+const dialogActions = (confirmLabel, { cancel = '取消', confirmAction = 'dialog-confirm', confirmClass = 'aw-btn-primary' } = {}) => `<div class="aw-dialog-actions"><button type="button" class="aw-btn aw-btn-ghost" data-action="dialog-cancel">${cancel}</button><button type="button" class="aw-btn ${confirmClass}" data-action="${confirmAction}">${confirmLabel}</button></div>`;
+
+/** 一次粘贴带齐两个 ID：主题 id 只用于让 AI 对上下文，写入只认 versionId */
+function handoffText(version) {
+  const program = version ? programById(version.programId) : null;
+  return [
+    '把这次的工作记录到 ai-task-flow：',
+    `- 建设主题：${program ? program.name : ''}（${program ? program.id : ''}）`,
+    `- 版本：${version.name}（${version.id}）`,
+    '',
+    '要求：',
+    `1. versionId 只用上面的 ${version.id}，不要创建或猜名称；不确定时先调 list_versions 核对。`,
+    '2. 每完成一个可验证的小步就调 record_work：Bug 按「问题 → 原因 → 解决 → 验证」，任务按「需求 → 方案 → 实现 → 验证」，分条编号；files 带路径与行号，diff 附 git diff 原文；stage 必填。',
+    '3. 讨论出的结论、决策理由、关键数据用 record_conclusion 记到同一版本。',
+    '4. 先记录，再汇报。',
+  ].join('\n');
+}
+
+function programDialogHTML() {
+  const form = state.form;
+  return dialogShell('', `
+    <h2 id="dlgTitle">新建建设主题</h2>
+    <p>一个主题对应一件要做成的事，下面可以挂多个版本。</p>
+    <div class="aw-dialog-fields">
+      ${fieldHTML('f_name', '名称', { name: 'form.name', value: form.name, validate: 'required', message: '给主题起个名字', placeholder: '例如：uTools 市场版插件' })}
+      ${fieldHTML('f_desc', '描述（可选）', { name: 'form.desc', value: form.desc, placeholder: '一句话说明这件事要解决什么' })}
+    </div>
+    ${dialogActions('创建主题')}`);
+}
+
+function versionDialogHTML() {
+  const form = state.form;
+  const options = visible(DB.programs).map((program) => `<option value="${program.id}"${program.id === form.programId ? ' selected' : ''}>${esc(program.name)}</option>`).join('');
+  return dialogShell('', `
+    <h2 id="dlgTitle">新建版本</h2>
+    <p>版本名在全部主题里唯一。创建后下一步就能拿到给 AI 的指令。</p>
+    <div class="aw-dialog-fields">
+      ${fieldHTML('v_program', '所属主题', { type: 'select', name: 'form.programId', options })}
+      ${fieldHTML('v_name', '版本名', { name: 'form.name', value: form.name, validate: 'required uniqueVersion', message: '版本名不能为空', hint: '例如 0.2.0；和其他版本重名会创建失败' })}
+      ${fieldHTML('v_desc', '描述（可选）', { name: 'form.desc', value: form.desc, placeholder: '这个版本要做到什么' })}
+    </div>
+    ${dialogActions('创建版本')}`);
+}
+
+const projectOptions = (selected, personalLabel = '个人（不关联项目）') => `<option value=""${selected ? '' : ' selected'}>${personalLabel}</option>${DB.projects.map((project) => `<option${project.name === selected ? ' selected' : ''}>${esc(project.name)}</option>`).join('')}`;
+
+function entryDialogHTML() {
+  const payload = state.dialogPayload || {};
+  const form = state.form;
+  const versions = visible(DB.programs).map((program) => `<optgroup label="${esc(program.name)}">${programVersions(program.id).map((version) => `<option value="${version.id}"${version.id === form.versionId ? ' selected' : ''}>${esc(version.name)}</option>`).join('')}</optgroup>`).join('');
+  const blocks = form.blocks.map((block, index) => fieldHTML(`f_b${index}`, block.label, {
+    type: 'textarea', name: `form.blocks.${index}.text`, value: block.text, hint: block.list ? '一行一条' : '',
+  })).join('');
+  return dialogShell('aw-dialog-wide', `
+    <h2 id="dlgTitle">${payload.id ? '编辑记录' : '记一条'}</h2>
+    <p>和 AI 记录用同一套模板：Bug 按「问题 → 原因 → 解决 → 验证」，任务按「需求 → 方案 → 实现 → 验证」。</p>
+    <div class="aw-dialog-fields">
+      ${fieldHTML('e_title', '标题', { name: 'form.title', value: form.title, validate: 'required', message: '标题不能为空', placeholder: '一句话说清改了什么' })}
+      <div class="aw-form-row">
+        ${fieldHTML('e_version', '版本', { type: 'select', name: 'form.versionId', options: versions, validate: 'required', message: '先选择版本；没有版本就先建一个' })}
+        ${fieldHTML('e_stage', '阶段', { type: 'select', name: 'form.stage', options: stageOptions(form.stage) })}
+      </div>
+      <div class="aw-form-row">
+        ${fieldHTML('e_project', '项目', { type: 'select', name: 'form.project', options: projectOptions(form.project) })}
+        ${fieldHTML('e_tags', '标签', { name: 'form.tags', value: form.tags, placeholder: '逗号分隔，例如 utools, fix' })}
+      </div>
+      <section aria-label="详细说明">${blocks}</section>
+    </div>
+    ${dialogActions(payload.id ? '保存修改' : '保存记录')}`);
+}
+
+function metaDialogHTML() {
+  const card = DB.conclusions.find((item) => item.id === (state.dialogPayload || {}).id);
+  if (!card) return '';
+  const form = state.form;
+  return dialogShell('', `
+    <h2 id="dlgTitle">改信息</h2>
+    <p>只改卡片的归属与标签，正文和演进不受影响。</p>
+    <div class="aw-dialog-fields">
+      ${fieldHTML('m_title', '标题', { name: 'form.title', value: form.title, validate: 'required', message: '标题不能为空' })}
+      <div class="aw-form-row">
+        ${fieldHTML('m_project', '项目', { type: 'select', name: 'form.project', options: projectOptions(form.project) })}
+        ${fieldHTML('m_version', '版本（可选）', { name: 'form.version', value: form.version })}
+      </div>
+      ${fieldHTML('m_tags', '标签', { name: 'form.tags', value: form.tags, placeholder: '逗号分隔' })}
+    </div>
+    ${dialogActions('保存')}`);
+}
+
+function createdDialogHTML() {
+  const payload = state.dialogPayload || {};
+  if (payload.kind === 'version') {
+    const version = versionById(payload.id);
+    const program = version ? programById(version.programId) : null;
+    if (!version || !program) return '';
+    return dialogShell('', `
+      <h2 id="dlgTitle">版本已创建</h2>
+      <p>把这段指令发给 AI。里面已经带好 versionId，AI 会先核对主题与版本，再往里记录。</p>
+      <div class="aw-created"><span>${esc(program.name)}</span><span class="aw-muted">/</span><span class="aw-mono">${esc(version.name)}</span><button type="button" class="aw-id" data-action="copy-id" data-id="${version.id}">${icon('copy', 12)}${version.id}</button></div>
+      <textarea class="aw-cmd" id="handoffCmd" readonly aria-label="给 AI 的指令">${esc(handoffText(version))}</textarea>
+      ${dialogActions('复制指令', { cancel: '完成', confirmAction: 'copy-handoff' })}`);
+  }
+  const program = programById(payload.id);
+  if (!program) return '';
+  return dialogShell('', `
+    <h2 id="dlgTitle">主题已创建</h2>
+    <p>AI 记录时必须带 versionId，所以下一步是建一个版本，顺便拿到给 AI 的指令。</p>
+    <div class="aw-created"><span>${esc(program.name)}</span><button type="button" class="aw-id" data-action="copy-id" data-id="${program.id}">${icon('copy', 12)}${program.id}</button></div>
+    ${dialogActions('新建版本', { cancel: '完成', confirmAction: 'created-next-version' })}`);
+}
+
+function confirmDialogHTML() {
+  const payload = state.dialogPayload || {};
+  return dialogShell('', `
+    <h2 id="dlgTitle">${payload.title}</h2>
+    <p id="dlgDesc">${payload.body}</p>
+    ${dialogActions(payload.confirmLabel || '删除', { confirmClass: 'aw-btn-danger-solid' })}`, true);
+}
+
+function docDialogHTML() {
+  const folders = [...new Set(visible(DB.docs).map((doc) => doc.folder))];
+  return dialogShell('aw-dialog-wide', `
+    <h2 id="dlgTitle">新建文档</h2>
+    <p>保存后立刻能被搜到。正文按 Markdown 写。</p>
+    <div class="aw-dialog-fields">
+      ${fieldHTML('d_title', '标题', { name: 'form.title', value: state.form.title, validate: 'required', message: '标题不能为空', placeholder: '文档标题' })}
+      ${fieldHTML('d_folder', '分类', { name: 'form.folder', value: state.form.folder, placeholder: '例如 技术方案', hint: folders.length ? `已有分类：${esc(folders.join('、'))}` : '' })}
+      ${fieldHTML('d_body', '正文', { type: 'textarea', name: 'form.body', value: state.form.body })}
+    </div>
+    ${dialogActions('保存')}`);
+}
+
+function renameDialogHTML() {
+  return dialogShell('', `
+    <h2 id="dlgTitle">重命名导图</h2>
+    <div class="aw-dialog-fields">${fieldHTML('r_name', '名称', { name: 'form.name', value: state.form.name, validate: 'required', message: '名称不能为空' })}</div>
+    ${dialogActions('保存')}`);
+}
+
+function modalHTML() {
+  return {
+    program: programDialogHTML, version: versionDialogHTML, entry: entryDialogHTML,
+    meta: metaDialogHTML, created: createdDialogHTML, confirm: confirmDialogHTML, doc: docDialogHTML, rename: renameDialogHTML,
+  }[state.dialog]?.() || '';
+}
+
+/* ---- 侧滑面板：指南与设置都不打断当前页面 ---- */
+const TOOL_ROWS = [
+  ['record_work', 'AI 完成一波代码修改、准备汇报时——先记录再汇报，别让成果只留在对话里。'],
+  ['query_work', '问「上次怎么改的 / 上周做了什么 / 某个 bug 怎么修的」，或直接给出记录 id 时，先查记录再回答。'],
+  ['list_programs', '想确认当前有哪些建设主题、各自规模，或需要 programId 过滤版本时。'],
+  ['list_versions', '记录前拿 versionId，或问「现在有哪些版本 / 版本 id 是什么」时。'],
+  ['list_projects', '记录前不确定项目名，或想确认项目 id 与路径绑定情况时。'],
+  ['update_work', '记录写错了要改、要补充内容或调整关联项目时。'],
+  ['delete_work', '某条记录重复了或记错了要作废时。'],
+  ['delete_version', '某个迭代 / 版本整体作废时。'],
+  ['delete_project', '项目不再跟进、要从项目字典清理时。'],
+  ['rename_version', '版本名写错（如 v1.2 写成 1.2）要纠正时。'],
+  ['rename_project', '项目改名时。'],
+  ['record_conclusion', '讨论出结论、决策理由、关键数据时，记成一张结论卡。'],
+  ['query_conclusions', '拿到卡片 id（页面上复制的 c_xxx）时，精确定位那张结论卡。'],
+  ['save_to_knowledge', '把整理好的内容写进知识库，带上分类与标签。'],
+];
+const TEMPLATE_BUG = '### 问题\n<什么场景下出了什么现象：报错信息 / 影响范围>\n\n### 原因\n<根因，一两句说清楚>\n\n### 解决\n1. <改动点：文件 / 模块 + 做了什么>\n\n### 验证\n<怎么验证的 + 结果>';
+const TEMPLATE_TASK = '### 需求\n<任务要求是什么，验收标准>\n\n### 方案\n<怎么设计的：结构 / 选型 / 关键决策>\n\n### 实现\n1. <步骤 / 模块：文件 + 做了什么>\n\n### 验证\n<怎么验证的 + 结果>';
+
+function guidePanelHTML() {
+  return `<aside class="aw-panel" role="dialog" aria-labelledby="guideTitle">
+    <button type="button" class="aw-iconbtn aw-panel-close" data-action="close-panel" aria-label="关闭指南">${icon('x')}</button>
+    <h2 id="guideTitle" tabindex="-1">AI 使用指南</h2>
+    <p>在终端（Claude Code / ZCode）对 AI 说下面这些话，它就会调用对应的记录工具。干完活先记录、再汇报——成果不留在对话里。</p>
+    <h3>新版本怎么开始</h3>
+    <ol>
+      <li>在左侧点「新建主题」，创建后复制 <code>g_xxx</code> 给 AI；</li>
+      <li>在主题上点「新建版本」，或者直接用「给 AI 的指令」，里面已经带好 <code>v_xxx</code>；</li>
+      <li>让 AI 用 <code>versionId</code> 记录。<b>AI 不会自行创建主题或版本。</b></li>
+    </ol>
+    <h3>记录格式</h3>
+    <p>无论 AI 记录还是手动补录，「详细说明」都按模板分条编号写，一眼看懂、后期可查。</p>
+    <div class="aw-guide-grid">
+      <div><p class="aw-guide-label">Bug 修复</p><pre class="aw-cmd">${esc(TEMPLATE_BUG)}</pre></div>
+      <div><p class="aw-guide-label">任务 / 功能</p><pre class="aw-cmd">${esc(TEMPLATE_TASK)}</pre></div>
+    </div>
+    <h3>没有版本时，直接说</h3>
+    <div class="aw-sample"><pre class="aw-cmd">${esc(SAMPLE_PROMPT)}</pre><button type="button" class="aw-btn aw-btn-outline aw-btn-sm" data-action="copy-sample">复制</button></div>
+    <h3>MCP 工具（共 ${TOOL_ROWS.length} 个）</h3>
+    <table class="aw-tools"><thead><tr><th scope="col">工具</th><th scope="col">什么时候用</th></tr></thead><tbody>${TOOL_ROWS.map(([name, use]) => `<tr><td>${name}</td><td>${esc(use)}</td></tr>`).join('')}</tbody></table>
+    <h3>误删怎么办</h3>
+    <p>删除和重命名执行前会自动快照到 <code>${BACKUP_DIR}</code>（保留 10 份），可以手工恢复。</p>
+  </aside>`;
+}
+
+const SETTINGS_TABS = [['model', '模型配置'], ['claude', 'Claude 配置'], ['storage', '存储与备份'], ['about', '关于与隐私']];
+const CLAUDE_SNAPSHOTS = [
+  { name: '日常开发', used: '刚刚', current: true },
+  { name: '只读审查', used: '3 天前', current: false },
+];
+
+function settingsTabHTML() {
+  const form = state.form;
+  if (state.panelTab === 'model') {
+    return `<form class="aw-form" data-form="settings" novalidate aria-label="模型配置">
+      ${fieldHTML('s_api', 'API 地址', { name: 'form.apiBase', value: form.apiBase, validate: 'url', message: '地址需要以 http:// 或 https:// 开头', placeholder: 'https://…', hint: '只有你主动使用 AI 功能时，请求才会发往这个地址。' })}
+      ${fieldHTML('s_key', 'API Key', { type: 'password', name: 'form.apiKey', value: form.apiKey, placeholder: '只保存在本机 llm-config.json' })}
+      ${fieldHTML('s_model', '模型', { name: 'form.model', value: form.model, placeholder: '模型名' })}
+      <div class="aw-actions"><button type="button" class="aw-btn aw-btn-outline" data-action="test-connection">${icon('play', 14)}测试连接</button><button type="submit" class="aw-btn aw-btn-primary">保存设置</button></div>
+    </form>`;
+  }
+  if (state.panelTab === 'claude') {
+    return `<div class="aw-form">
+      <p>切换只在你点击时读写本机 <code>~/.claude/settings.json</code>，写入前自动备份到 <code>~/.ai-task-flow/claude-settings-backups/</code>。</p>
+      <ul class="aw-snapshots">${CLAUDE_SNAPSHOTS.map((item) => `<li class="aw-snapshot${item.current ? ' aw-snapshot-current' : ''}"><div><b>${esc(item.name)}</b><span class="aw-muted">${item.current ? '当前使用' : `上次用于 ${esc(item.used)}`}</span></div>${item.current ? '<span class="aw-tag">当前</span>' : `<button type="button" class="aw-btn aw-btn-outline aw-btn-sm" data-action="apply-snapshot" data-id="${esc(item.name)}">应用</button>`}</li>`).join('')}</ul>
+      <div class="aw-actions"><button type="button" class="aw-btn aw-btn-outline" data-action="new-snapshot">${icon('plus', 14)}备份当前配置</button></div>
+    </div>`;
+  }
+  if (state.panelTab === 'storage') {
+    return `<div class="aw-form">
+      <section><h3>数据位置</h3><p>工作记录、结论卡、知识库、思维导图、LLM 配置与 Claude 配置快照都保存在本机用户目录 <code>~/.ai-task-flow</code>。删除和重命名前会自动快照，保留最近 10 份。</p></section>
+      <section><h3>最近备份</h3>
+        <ul class="aw-backups">${DB.backups.map((item) => `<li class="aw-backup"><span>${esc(item.name)}</span><span class="aw-muted">${esc(item.time)} · ${esc(item.size)}</span><span class="aw-backup-note">${esc(item.note)}</span></li>`).join('')}</ul>
+        <div class="aw-actions"><button type="button" class="aw-btn aw-btn-outline" data-action="backup-now">立即备份</button><button type="button" class="aw-btn aw-btn-ghost" data-action="restore-open">从备份恢复…</button></div>
+      </section>
+    </div>`;
+  }
+  return `<div class="aw-form">
+    <section><h3>关于</h3><p>在终端让 AI 干活，通过 MCP 把改动记成「建设主题 → 版本 → 功能点」；页面负责回溯、搜索和人工增删改。</p></section>
+    <section><h3>隐私承诺</h3><ul>
+      <li>不收集账号、设备标识或使用统计，无遥测上报。</li>
+      <li>不监听、不轮询剪贴板；只有你主动点「复制」时才写入剪贴板。</li>
+      <li>不读取与功能无关的文件；知识库只访问你导入或指定的目录。</li>
+      <li>卸载插件不会自动删除数据目录，需要你手工清理。</li>
+    </ul></section>
+    <section><h3>哪些操作会访问外部</h3><ul>
+      <li><b>模型配置</b>：API Key 只保存在本机；只有你配置并主动使用 AI 功能时，请求才发往你填写的 API 地址。</li>
+      <li><b>知识库导入 / 导出</b>：只读取你挑中的文件，导出的 zip 由浏览器下载到本机，两步都不经过外部服务器。</li>
+      <li>工作记录 MCP 只连接本机 127.0.0.1，不与外部服务器通信。</li>
+    </ul></section>
+  </div>`;
+}
+
+function settingsPanelHTML() {
+  return `<aside class="aw-panel" role="dialog" aria-labelledby="settingsTitle">
+    <button type="button" class="aw-iconbtn aw-panel-close" data-action="close-panel" aria-label="关闭设置">${icon('x')}</button>
+    <h2 id="settingsTitle" tabindex="-1">设置</h2>
+    <div class="aw-tabs" role="tablist" aria-label="设置分组">${SETTINGS_TABS.map(([key, label]) => `<button type="button" role="tab" id="tab-${key}" aria-selected="${state.panelTab === key}" aria-controls="settingsPanel" data-action="settings-tab" data-tab="${key}">${label}</button>`).join('')}</div>
+    <div id="settingsPanel" role="tabpanel" aria-labelledby="tab-${state.panelTab}">${settingsTabHTML()}</div>
+  </aside>`;
+}
+
+/* ---- 弹层：指令与筛选贴着触发按钮出现 ---- */
+const checkHTML = (pressed) => `<span class="aw-check"${pressed ? ' data-on="true"' : ''} aria-hidden="true">${pressed ? icon('check', 12) : ''}</span>`;
+
+function filterPopHTML() {
+  const title = { worklog: '筛选记录', conclusion: '筛选结论', knowledge: '筛选文档' }[state.view];
+  let body = '';
+  if (state.view === 'worklog') {
+    body = fieldHTML('flt_project', '项目', { type: 'select', name: 'wl.project', options: projectOptions(state.wl.project, '全部项目') })
+      + fieldHTML('flt_stage', '阶段', { type: 'select', name: 'wl.stage', options: stageOptions(state.wl.stage, '全部阶段') });
+  } else if (state.view === 'conclusion') {
+    body = fieldHTML('flt_stage', '阶段', { type: 'select', name: 'cc.stage', options: stageOptions(state.cc.stage, '全部阶段') });
+  } else {
+    const kn = state.kn;
+    body = `<div class="aw-toggle-row" role="group" aria-label="文档筛选">
+      <button type="button" class="aw-toggle" data-action="kn-filter" data-key="favOnly" aria-pressed="${kn.favOnly}">${checkHTML(kn.favOnly)}只看收藏</button>
+      <button type="button" class="aw-toggle" data-action="kn-filter" data-key="recentOnly" aria-pressed="${kn.recentOnly}">${checkHTML(kn.recentOnly)}最近 ${RECENT_DAYS} 天更新</button>
+    </div>`;
+  }
+  return `<div class="aw-pop" role="dialog" aria-label="${title}">
+    <h2>${title}</h2>
+    <div class="aw-dialog-fields">${body}</div>
+    <div class="aw-actions"><button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="clear-filters">清除筛选</button><button type="button" class="aw-btn aw-btn-outline aw-btn-sm" data-action="close-pop">完成</button></div>
+  </div>`;
+}
+
+function handoffPopHTML() {
+  const version = versionById(state.popId);
+  if (!version) return '';
+  return `<div class="aw-pop" role="dialog" aria-label="给 AI 的指令">
+    <h2><span>给 AI 的指令</span><button type="button" class="aw-iconbtn" data-action="close-pop" aria-label="关闭">${icon('x')}</button></h2>
+    <p>发给 Claude Code / ZCode。指令里已经带好 versionId，AI 会先核对主题与版本再写入。</p>
+    <textarea class="aw-cmd" id="handoffCmd" readonly aria-label="指令内容">${esc(handoffText(version))}</textarea>
+    <div class="aw-actions"><button type="button" class="aw-btn aw-btn-ghost" data-action="open-panel" data-panel="guide">完整指南</button><button type="button" class="aw-btn aw-btn-primary" data-action="copy-handoff">${icon('copy', 14)}复制</button></div>
+  </div>`;
+}
+
+const MENUS = {
+  program: [['给 AI 的指令', 'handoff', 'terminal'], ['新建版本', 'new-version', 'plus'], ['重命名', 'rename', 'pencil'], ['复制 ID', 'copy-id', 'copy'], ['删除主题', 'delete-program', 'trash', true]],
+  version: [['给 AI 的指令', 'handoff', 'terminal'], ['记一条', 'new-entry', 'plus'], ['重命名', 'rename', 'pencil'], ['复制 ID', 'copy-id', 'copy'], ['删除版本', 'delete-version', 'trash', true]],
+  doc: [['复制 ID', 'copy-id', 'copy'], ['复制路径', 'copy-doc-path', 'link'], ['导出 PDF', 'export-pdf', 'download'], ['删除文档', 'delete-doc', 'trash', true]],
+  mindmap: [['重命名', 'rename', 'pencil'], ['导出 PNG', 'export-png', 'download'], ['删除导图', 'mm-delete', 'trash', true]],
+};
+
+function menuHTML() {
+  const menu = state.menu;
+  if (!menu) return '';
+  const items = MENUS[menu.key].map(([label, action, iconName, danger]) => `<button type="button" role="menuitem" data-action="${action}" data-id="${menu.id}"${danger ? ' class="aw-danger"' : ''}>${icon(iconName, 14)}${label}</button>`);
+  return `<div class="aw-menu" role="menu" aria-label="更多操作">${items.join('')}</div>`;
+}
+
+function overlayHTML() {
+  return `${modalHTML()}${state.panel === 'guide' ? guidePanelHTML() : state.panel === 'settings' ? settingsPanelHTML() : ''}${state.pop === 'filter' ? filterPopHTML() : state.pop === 'handoff' ? handoffPopHTML() : ''}${menuHTML()}`;
+}
+
+/** 把浮层贴到触发按钮下方：放不下就翻到上方，始终留在窗口内 */
+function placeFloating(selector, anchor) {
+  const el = document.querySelector(selector);
+  if (!el || !anchor) return;
+  const base = awEl.getBoundingClientRect();
+  const rect = anchor.getBoundingClientRect();
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
+  const left = Math.max(8, Math.min(rect.right - base.left - width, base.width - width - 8));
+  let top = rect.bottom - base.top + 6;
+  if (top + height > base.height - 8) top = Math.max(8, rect.top - base.top - height - 6);
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function positionFloats() {
+  const anchor = state.popAt ? document.querySelector(state.popAt) : null;
+  if (state.pop) placeFloating('#popups .aw-pop', anchor);
+  if (state.menu) placeFloating('#popups .aw-menu', anchor);
+}
+
+function toastHTML() {
+  const toast = state.toast;
+  if (!toast) return '';
+  return `<div class="aw-toast aw-toast-enter"><span role="status">${esc(toast.text)}</span>${toast.undo ? `<button type="button" class="aw-btn aw-btn-ghost aw-btn-sm" data-action="undo">${icon('undo', 14)}撤销</button>` : ''}</div>`;
+}
+const renderToast = () => { document.getElementById('toastHost').innerHTML = toastHTML(); };
+
+/* ================= 交互 ================= */
+const TOAST_MS = 4000;
+const TOAST_UNDO_MS = 8000;
+const DEFAULT_BLOCKS = [['需求', false], ['方案', false], ['实现', true], ['验证', true]];
+let toastTimer = null;
+let lastTrigger = '';       // 打开浮层前的焦点控件，关闭后把焦点还回去
+let loadingTimer = null;
+
+/* ---- 小工具 ---- */
+function setByPath(path, value) {
+  const keys = path.split('.');
+  let target = state;
+  for (const key of keys.slice(0, -1)) target = target[key];
+  target[keys[keys.length - 1]] = value;
+}
+const contentEl = () => document.getElementById('content');
+const signatureOf = (el) => `[data-action="${el.dataset.action}"]${el.dataset.id ? `[data-id="${el.dataset.id}"]` : ''}${el.dataset.rev ? `[data-rev="${el.dataset.rev}"]` : ''}${el.dataset.menu ? `[data-menu="${el.dataset.menu}"]` : ''}${el.dataset.mode ? `[data-mode="${el.dataset.mode}"]` : ''}${el.dataset.key ? `[data-key="${el.dataset.key}"]` : ''}`;
+function restoreFocus(signature) {
+  const target = signature ? document.querySelector(signature) : null;
+  if (target) target.focus({ preventScroll: true });
+}
+const rememberTrigger = (el) => { if (el && el.dataset && el.dataset.action) lastTrigger = signatureOf(el); };
+function scrollTopReset() { const content = contentEl(); if (content) content.scrollTop = 0; }
+
+/* ---- 提示条：带撤销的不自动消失太快，悬停 / 聚焦时暂停计时 ---- */
+function armToastTimer() {
+  clearTimeout(toastTimer);
+  if (!state.toast) return;
+  toastTimer = setTimeout(dismissToast, state.toast.undo ? TOAST_UNDO_MS : TOAST_MS);
+}
+function dismissToast() {
+  clearTimeout(toastTimer);
+  state.toast = null;
+  renderToast();
+}
+function showToast(text, undo = null) {
+  clearTimeout(toastTimer);
+  state.toast = { text, undo };
+  renderToast();
+  armToastTimer();
+}
+
+/* ---- 剪贴板：失败时说清原因，不静默 ---- */
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (error) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.className = 'sr-only';
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch (copyError) { console.warn('降级复制也失败：', copyError.message); }
+    area.remove();
+    if (!copied) { showToast(`复制失败，请手动选择文本（${error.message}）`); return; }
+  }
+  showToast(message);
+}
+
+/* ---- 校验：失焦即提示，提交时整体过一遍 ---- */
+const VALIDATORS = {
+  required: (value) => (value.trim() ? '' : '必填'),
+  uniqueVersion: (value) => {
+    const name = value.trim();
+    if (!name) return '';
+    const owner = DB.versions.find((version) => version.name === name && version.id !== state.form.excludeId);
+    return owner ? `版本名「${name}」已经被「${programById(owner.programId)?.name || '其他主题'}」占用，换一个` : '';
+  },
+  url: (value) => (!value.trim() || /^https?:\/\/\S+$/.test(value.trim()) ? '' : '地址需要以 http:// 或 https:// 开头'),
+};
+function validateInput(input) {
+  const rules = (input.dataset.validate || '').split(/\s+/).filter(Boolean);
+  const message = rules.map((rule) => (VALIDATORS[rule] ? VALIDATORS[rule](input.value) : '')).find(Boolean) || '';
+  const slot = document.getElementById(`${input.id}_err`);
+  if (slot) { slot.textContent = message; slot.hidden = !message; }
+  input.setAttribute('aria-invalid', message ? 'true' : 'false');
+  return !message;
+}
+function validateContainer(container) {
+  const inputs = [...container.querySelectorAll('[data-validate]')];
+  const firstInvalid = inputs.find((input) => !validateInput(input));
+  if (firstInvalid) firstInvalid.focus();
+  return !firstInvalid;
+}
+
+/* ---- 浮层开关 ---- */
+function openDialog(name, payload = null, form = {}) {
+  if (!state.dialog) rememberTrigger(document.activeElement);
+  state.dialog = name;
+  state.dialogPayload = payload;
+  state.form = form;
+  renderOverlay();
+  // 初始焦点：有输入框先落输入框；确认类对话框落在「取消」上，回车不会误触破坏性操作
+  const first = document.querySelector('#popups .aw-dialog input, #popups .aw-dialog select, #popups .aw-dialog textarea, #popups .aw-dialog [data-action="dialog-cancel"], #popups .aw-dialog .aw-btn-primary');
+  if (first) first.focus({ preventScroll: true });
+}
+function closeDialog() {
+  exitOverlay(() => {
+    state.dialog = '';
+    state.dialogPayload = null;
+    renderOverlay();
+    restoreFocus(lastTrigger);
+  });
+}
+function openPanel(name) {
+  rememberTrigger(document.activeElement);
+  state.panel = name;
+  panelAnimated = false;
+  if (name === 'settings') state.form = { ...state.form, apiBase: state.form.apiBase ?? '', apiKey: state.form.apiKey ?? '', model: state.form.model ?? '' };
+  renderOverlay();
+  const heading = document.querySelector('#popups .aw-panel h2');
+  if (heading) heading.focus({ preventScroll: true });
+}
+const EXIT_MS = 160;
+const EXIT_PANEL_MS = 220;
+let exitTimer = null;
+/** 浮层退场：先播淡出（面板是滑出），再真正移除；系统要求减少动效时直接移除 */
+function exitOverlay(apply) {
+  const leaving = document.querySelector('#popups .aw-pop, #popups .aw-menu, #popups .aw-modal, #popups .aw-panel');
+  clearTimeout(exitTimer);
+  if (!leaving || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(); return; }
+  const isPanel = leaving.classList.contains('aw-panel');
+  if (isPanel) awEl.dataset.panel = 'false'; else leaving.classList.add('aw-leaving');
+  exitTimer = setTimeout(() => {
+    leaving.hidden = true;
+    suppressOverlayRender = true;
+    try { apply(); } finally { suppressOverlayRender = false; }
+  }, isPanel ? EXIT_PANEL_MS : EXIT_MS);
+}
+let suppressOverlayRender = false;
+
+let lastMenu = null;   // 菜单收起后，菜单项仍要知道「这是哪种菜单」
+function closeCtxDrawer() {
+  state.ctxOpen = false;
+  awEl.dataset.ctxOpen = 'false';
+}
+
+function closeMenu() {
+  lastMenu = state.menu;
+  state.menu = null;
+  renderOverlay();
+}
+function closeAllOverlays() {
+  clearTimeout(loadingTimer);
+  closeCtxDrawer(); state.panel = ''; state.dialog = ''; state.dialogPayload = null; state.pop = ''; state.menu = null; state.toast = null;
+}
+function armLoading() {
+  clearTimeout(loadingTimer);
+  if (state.scene !== 'loading') return;
+  loadingTimer = setTimeout(() => { state.scene = 'normal'; renderProtoControls(); renderAll(); }, LOADING_MS);
+}
+const LOADING_MS = 1600;
+
+function applyTheme() {
+  const switching = awEl.dataset.theme !== state.theme;
+  if (switching) awEl.classList.add('aw-switching-theme');
+  awEl.dataset.theme = state.theme;
+  document.documentElement.dataset.theme = state.theme;
+  if (switching) {
+    // 先按新主题、无过渡地算一遍样式，再恢复悬停与选中用的过渡
+    void awEl.offsetWidth;
+    awEl.classList.remove('aw-switching-theme');
+  }
+  const nav = shellEl.querySelector('.aw-nav');
+  if (nav) nav.outerHTML = navHTML();
+  renderProtoControls();
+}
+
+/** 切换版本后：窄屏下演进在正文下方，把正文滚回视野；宽屏并排时不打扰滚动位置 */
+function revealDetail() {
+  const detail = document.querySelector('.aw-cc-detail');
+  const content = contentEl();
+  if (!detail || !content) return;
+  const sticky = content.querySelector('.aw-topbar')?.offsetHeight || 0;
+  const main = detail.querySelector('.aw-cc-main');
+  const side = detail.querySelector('.aw-cc-side');
+  if (!main || !side || side.getBoundingClientRect().top < main.getBoundingClientRect().bottom) return;
+  const top = detail.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+  if (top < content.scrollTop + sticky + 8) content.scrollTop = Math.max(0, top - sticky - 8);
+}
+
+function crumbText() {
+  if (state.view === 'worklog') {
+    const version = state.wl.scope === 'recent' ? null : versionById(state.wl.scope);
+    const base = version && programById(version.programId) ? programById(version.programId).name : `全部主题 · 最近 ${RECENT_LIMIT} 条`;
+    return state.wl.q.trim() || state.wl.project || state.wl.stage ? `${base} · 命中 ${worklogItems().length} 条` : base;
+  }
+  if (state.view === 'conclusion') {
+    const label = state.cc.group === 'all' ? '全部' : state.cc.group === 'personal' ? '个人' : state.cc.group;
+    return state.cc.q.trim() || state.cc.stage ? `${label} · 命中 ${conclusionCards().length} 条` : `${label} · 共 ${visible(DB.conclusions).length} 条`;
+  }
+  if (state.view === 'knowledge') {
+    const doc = visible(DB.docs).find((item) => item.id === state.kn.doc);
+    return doc ? `${doc.folder} · 更新于 ${fmtWhen(doc.ts)}` : `共 ${visible(DB.docs).length} 篇`;
+  }
+  return `共 ${visible(DB.mindmaps).length} 张`;
+}
+
+/* ---- 级联删除先说清后果数字；单条删除直接删、给撤销 ---- */
+function askDeleteVersion(id) {
+  const version = versionById(id);
+  if (!version) return;
+  const count = versionEntries(id).length;
+  openDialog('confirm', {
+    title: `删除版本「${esc(version.name)}」？`,
+    body: count
+      ? `这个版本下有 <b>${count} 条工作记录</b>，会一起删除。删除前会自动备份到 <code>${BACKUP_DIR}</code>（保留最近 10 份）。`
+      : `这个版本下还没有记录。删除前会自动备份到 <code>${BACKUP_DIR}</code>。`,
+    confirmLabel: '删除版本',
+    onConfirm() {
+      DB.entries = DB.entries.filter((entry) => entry.versionId !== id);
+      DB.versions = DB.versions.filter((item) => item.id !== id);
+      if (state.wl.scope === id) state.wl.scope = 'recent';
+      renderAll();
+      showToast(`已删除版本「${version.name}」`);
+    },
+  });
+}
+function askDeleteProgram(id) {
+  const program = programById(id);
+  if (!program) return;
+  const versions = programVersions(id);
+  const count = versions.reduce((sum, version) => sum + versionEntries(version.id).length, 0);
+  openDialog('confirm', {
+    title: `删除主题「${esc(program.name)}」？`,
+    body: `这个主题下有 <b>${versions.length} 个版本、${count} 条工作记录</b>，会一起删除。删除前会自动备份到 <code>${BACKUP_DIR}</code>（保留最近 10 份）。`,
+    confirmLabel: '删除主题',
+    onConfirm() {
+      const versionIds = new Set(versions.map((version) => version.id));
+      DB.entries = DB.entries.filter((entry) => !versionIds.has(entry.versionId));
+      DB.versions = DB.versions.filter((version) => version.programId !== id);
+      DB.programs = DB.programs.filter((item) => item.id !== id);
+      if (versionIds.has(state.wl.scope)) state.wl.scope = 'recent';
+      renderAll();
+      showToast(`已删除主题「${program.name}」`);
+    },
+  });
+}
+function removeWithUndo(listName, id, label, after) {
+  const index = DB[listName].findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const [removed] = DB[listName].splice(index, 1);
+  after();
+  showToast(`已删除${label}`, () => { DB[listName].push(removed); after(); });
+}
+const afterEntryChange = () => { renderCtx(); renderPage(); };
+
+/* ---- 表单初值与保存 ---- */
+function entryFormInit(entry, versionId) {
+  if (entry) {
+    return {
+      title: entry.title, versionId: entry.versionId, stage: entry.stage, project: entry.project, tags: entry.tags.join(', '),
+      blocks: entry.blocks.map((block) => ({ label: block.label, list: !!block.list, text: block.list ? block.list.join('\n') : block.text })),
+    };
+  }
+  const latest = visible(DB.versions).sort((a, b) => b.ts - a.ts)[0];
+  return { title: '', versionId: versionId || (latest ? latest.id : ''), stage: 'dev', project: '', tags: '', blocks: DEFAULT_BLOCKS.map(([label, list]) => ({ label, list, text: '' })) };
+}
+function saveEntry() {
+  const form = state.form;
+  const blocks = form.blocks.map((block) => (block.list
+    ? { label: block.label, list: block.text.split('\n').map((line) => line.trim()).filter(Boolean) }
+    : { label: block.label, text: block.text.trim() })).filter((block) => (block.list ? block.list.length : block.text));
+  const base = { title: form.title.trim(), versionId: form.versionId, stage: form.stage || 'dev', project: form.project, tags: form.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), blocks };
+  const editingId = state.dialogPayload?.id;
+  if (editingId) {
+    Object.assign(DB.entries.find((entry) => entry.id === editingId), base);
+    state.dialog = ''; state.dialogPayload = null; renderOverlay();
+    renderPage();
+    showToast('记录已更新');
+    return;
+  }
+  const entry = { ...base, id: uid('e_'), ts: Date.now(), files: [], diff: null };
+  DB.entries.push(entry);
+  state.wl.scope = entry.versionId;
+  state.wl.open[entry.id] = true;
+  state.dialog = ''; state.dialogPayload = null;
+  closeCtxDrawer();
+  renderCtx(); renderContent(); renderOverlay(); scrollTopReset();
+  showToast('已记录 1 条');
+}
+function saveRevision(formEl, cardId) {
+  if (!validateContainer(formEl)) return;
+  const card = DB.conclusions.find((item) => item.id === cardId);
+  const previous = latestRev(card);
+  const form = state.form;
+  const rev = {
+    rev: previous ? previous.rev + 1 : 1, ts: Date.now(), stage: form.stage || (previous ? previous.stage : 'dev'), tool: '手工追加',
+    note: form.note.trim() || '初始', decision: mdToHtml(form.decision), data: form.data.trim() ? mdToHtml(form.data) : '', todo: '<p>无</p>', refs: [],
+  };
+  card.revisions.push(rev);
+  card.ts = rev.ts;
+  if (!form.stage) card.stageFallback = true;
+  card.tags = state.form.tags ?? card.tags;
+  state.cc.rev[card.id] = rev.rev;
+  state.cc.editing = '';
+  renderPage();
+  showToast(`已保存为 rev ${rev.rev}`);
+}
+function saveSettings(formEl) {
+  if (!validateContainer(formEl)) return;
+  showToast('设置已保存到本机 llm-config.json');
+}
+
+/* ---- 动作表：所有 data-action 都在这里落地 ---- */
+const ACTIONS = {
+  nav(el) {
+    closeAllOverlays();
+    state.view = el.dataset.view;
+    renderAll();
+    contentEl().focus();
+  },
+  'toggle-theme'() {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    applyTheme();
+    restoreFocus('[data-action="toggle-theme"]');
+  },
+  'open-panel'(el) { openPanel(el.dataset.panel); },
+  'close-panel'() { exitOverlay(() => { state.panel = ''; renderOverlay(); restoreFocus(lastTrigger); }); },
+  'open-ctx'() { state.ctxOpen = true; awEl.dataset.ctxOpen = 'true'; },
+  'close-ctx'() { closeCtxDrawer(); awEl.dataset.ctxOpen = 'false'; },
+  refresh() {
+    if (state.scene === 'error') { state.scene = 'normal'; renderProtoControls(); renderAll(); showToast('已连上后端'); return; }
+    showToast('已是最新');
+  },
+  /* 工作记录 */
+  'new-program'() { openDialog('program', null, { name: '', desc: '' }); },
+  'new-version'(el) {
+    const scoped = state.wl.scope === 'recent' ? null : versionById(state.wl.scope);
+    const programId = el.dataset.id && programById(el.dataset.id) ? el.dataset.id : scoped?.programId || visible(DB.programs)[0]?.id || '';
+    openDialog('version', null, { programId, name: '', desc: '' });
+  },
+  'dialog-confirm'() { confirmDialog(); },
+  'dialog-cancel'() { closeDialog(); },
+  'created-next-version'() { openDialog('version', null, { programId: state.dialogPayload?.id, name: '', desc: '' }); },
+  'copy-handoff'() {
+    copyText(document.getElementById('handoffCmd')?.value || '', '指令已复制，去 AI 对话里粘贴');
+    if (state.dialog === 'created') closeDialog();
+  },
+  'toggle-program'(el) { const id = el.dataset.id; state.wl.collapsed[id] = !state.wl.collapsed[id]; rerender(() => renderCtx(), '#ctx'); },
+  'pick-recent'() { state.wl.scope = 'recent'; closeCtxDrawer(); renderCtx(); renderContent(); scrollTopReset(); },
+  'pick-version'(el) { state.wl.scope = el.dataset.id; closeCtxDrawer(); renderCtx(); renderContent(); scrollTopReset(); },
+  'toggle-entry'(el) {
+    const id = el.dataset.id;
+    state.wl.open[id] = !state.wl.open[id];
+    if (state.wl.open[id]) state.reveal = 'entry';
+    rerender(() => renderPage(), '#page');
+  },
+  'edit-entry'(el) { openDialog('entry', { id: el.dataset.id }, entryFormInit(DB.entries.find((entry) => entry.id === el.dataset.id))); },
+  'delete-entry'(el) { removeWithUndo('entries', el.dataset.id, `「${DB.entries.find((entry) => entry.id === el.dataset.id)?.title || ''}」`, afterEntryChange); },
+  'new-entry'(el) { openDialog('entry', {}, entryFormInit(null, el.dataset.id || (state.wl.scope === 'recent' ? '' : state.wl.scope))); },
+  'clear-search'() {
+    setByPath(`${VIEW_PREFIX[state.view]}.q`, '');
+    renderContent();
+    contentEl().querySelector('.aw-search input')?.focus();
+  },
+  'clear-filters'() {
+    if (state.view === 'worklog') { state.wl.project = ''; state.wl.stage = ''; }
+    if (state.view === 'conclusion') state.cc.stage = '';
+    if (state.view === 'knowledge') { state.kn.favOnly = false; state.kn.recentOnly = false; }
+    renderOverlay(); positionFloats(); renderCtx(); renderContent(); restoreFocus(signatureOf(el));
+  },
+  filter(el) {
+    if (state.pop === 'filter') { ACTIONS['close-pop'](); return; }
+    rememberTrigger(el); state.popAt = signatureOf(el);
+    state.pop = 'filter'; renderOverlay(); positionFloats();
+  },
+  'close-pop'() { exitOverlay(() => { state.pop = ''; renderOverlay(); restoreFocus(lastTrigger); }); },
+  /* 结论 */
+  'cc-group'(el) { state.cc.group = el.dataset.group; closeCtxDrawer(); renderCtx(); renderContent(); scrollTopReset(); },
+  'cc-all'() { state.cc.group = 'all'; state.cc.stage = ''; renderCtx(); renderContent(); },
+  'toggle-card'(el) {
+    const id = el.dataset.id;
+    state.cc.open = state.cc.open === id ? '' : id;
+    state.cc.editing = '';
+    if (state.cc.open) state.reveal = 'card';
+    rerender(() => renderPage(), '#page');
+  },
+  'pick-rev'(el) { state.cc.rev[el.dataset.id] = Number(el.dataset.rev); rerender(() => renderPage(), '#page'); revealDetail(); },
+  'append-rev'(el) {
+    const card = DB.conclusions.find((item) => item.id === el.dataset.id);
+    state.cc.editing = card.id;
+    state.form = { note: '', stage: latestRev(card)?.stage || 'dev', decision: '', data: '' };
+    rerender(() => renderPage(), '#page');
+    document.getElementById('rev_note')?.focus();
+  },
+  'cancel-rev'(el) {
+    const cardId = el.dataset.id || state.cc.editing;
+    const card = DB.conclusions.find((item) => item.id === cardId);
+    state.cc.editing = '';
+    if (card && !card.revisions.length) DB.conclusions = DB.conclusions.filter((item) => item.id !== cardId);
+    renderPage();
+  },
+  'edit-meta'(el) {
+    const card = DB.conclusions.find((item) => item.id === el.dataset.id);
+    openDialog('meta', { id: card.id }, { title: card.title, project: card.project, scope: card.scope, version: card.version, tags: card.tags.join(', ') });
+  },
+  'delete-card'(el) {
+    const card = DB.conclusions.find((item) => item.id === el.dataset.id);
+    removeWithUndo('conclusions', card.id, `结论「${card.title}」`, () => { state.cc.open = ''; renderCtx(); renderPage(); });
+  },
+  'new-card'() {
+    const card = { id: uid('c_'), scope: 'personal', project: '', version: '', tags: [], title: '未命名结论', conversation: '手工新建', tool: '手工追加', ts: Date.now(), revisions: [] };
+    DB.conclusions.push(card);
+    state.cc.group = 'all'; state.cc.q = ''; state.cc.stage = '';
+    state.cc.open = card.id; state.cc.editing = card.id;
+    state.form = { note: '', stage: 'dev', decision: '', data: '' };
+    renderCtx(); renderContent(); scrollTopReset();
+    document.getElementById('rev_note')?.focus();
+  },
+  /* 知识库 */
+  'kn-mode'(el) { state.kn.mode = el.dataset.mode; state.kn.expanded = {}; rerender(() => renderCtx(), '#ctx'); },
+  'toggle-kn-group'(el) { state.kn.expanded[el.dataset.id] = state.kn.expanded[el.dataset.id] === false; rerender(() => renderCtx(), '#ctx'); },
+  'kn-collapse-all'() { knowledgeGroups().forEach((_docs, key) => { state.kn.expanded[key] = false; }); rerender(() => renderCtx(), '#ctx'); },
+  'kn-expand-all'() { state.kn.expanded = {}; rerender(() => renderCtx(), '#ctx'); },
+  'pick-doc'(el) { state.kn.doc = el.dataset.id; state.kn.editing = false; state.kn.dirty = false; renderCtx(); renderContent(); scrollTopReset(); },
+  'toggle-fav'(el) { const doc = DB.docs.find((item) => item.id === el.dataset.id); doc.favorite = !doc.favorite; renderCtx(); renderContent(); },
+  'toggle-edit'(el) {
+    if (state.kn.editing) { ACTIONS['cancel-edit'](); return; }
+    const doc = DB.docs.find((item) => item.id === el.dataset.id);
+    state.kn.editing = true; state.kn.dirty = false;
+    state.form.body = htmlToSrc(doc.body);
+    renderContent();
+    document.getElementById('docSource')?.focus();
+  },
+  'save-doc'() {
+    const doc = DB.docs.find((item) => item.id === state.kn.doc);
+    doc.body = mdToHtml(state.form.body);
+    doc.ts = Date.now();
+    state.kn.editing = false; state.kn.dirty = false;
+    renderCtx(); renderContent(); restoreFocus('[data-action="toggle-edit"]');
+  },
+  'cancel-edit'() { state.kn.editing = false; state.kn.dirty = false; renderContent(); restoreFocus('[data-action="toggle-edit"]'); },
+  'new-doc'() { openDialog('doc', null, { title: '', folder: visible(DB.docs)[0]?.folder || '', body: '' }); },
+  'delete-doc'(el) {
+    removeWithUndo('docs', el.dataset.id, `文档「${DB.docs.find((doc) => doc.id === el.dataset.id)?.title || ''}」`, () => {
+      if (state.kn.doc === el.dataset.id) state.kn.doc = visible(DB.docs)[0]?.id || '';
+      renderCtx(); renderContent();
+    });
+  },
+  'kn-filter'(el) {
+    const key = el.dataset.key;
+    state.kn[key] = !state.kn[key];
+    renderOverlay(); positionFloats();
+    renderCtx(); renderContent();
+    restoreFocus(signatureOf(el));
+  },
+  'kn-import'() { showToast('原型内模拟：打开文件选择器，可多选文件或整个文件夹'); },
+  'kn-export'() { showToast(`原型内模拟：导出 ${visible(DB.docs).length} 篇文档为 zip`); },
+  'export-pdf'() { showToast('原型内模拟：导出当前文档为 PDF'); },
+  'copy-doc-path'(el) { const doc = DB.docs.find((item) => item.id === el.dataset.id); copyText(`${doc.folder}/${doc.title}.md`, '路径已复制'); },
+  /* 思维导图 */
+  'mm-open'(el) { state.mm.open = el.dataset.id; state.mm.mode = DB.mindmaps.find((map) => map.id === el.dataset.id).mode; state.mm.dirty = false; renderContent(); },
+  'mm-close'() { state.mm.open = ''; renderContent(); restoreFocus(`[data-action="mm-open"][data-id]`); },
+  'mm-mode'(el) { state.mm.mode = el.dataset.mode; rerender(() => renderContent(), '#content'); },
+  'mm-layout'() { state.mm.dirty = true; renderContent(); showToast('已按层级重新排布'); },
+  'mm-save'() { state.mm.dirty = false; DB.mindmaps.find((map) => map.id === state.mm.open).ts = Date.now(); renderContent(); showToast('导图已保存'); },
+  'mm-new'() {
+    const map = { id: uid('m_'), title: '未命名导图', mode: 'canvas', nodes: 1, ts: Date.now() };
+    DB.mindmaps.push(map);
+    state.mm.open = map.id; state.mm.mode = 'canvas'; state.mm.dirty = false;
+    renderContent(); showToast('已新建导图');
+  },
+  'mm-delete'(el) {
+    removeWithUndo('mindmaps', el.dataset.id, `导图「${DB.mindmaps.find((map) => map.id === el.dataset.id)?.title || ''}」`, () => { if (state.mm.open === el.dataset.id) state.mm.open = ''; renderPage(); });
+  },
+  /* 设置 */
+  'settings-tab'(el) { state.panelTab = el.dataset.tab; renderOverlay(); restoreFocus(`#tab-${state.panelTab}`); },
+  'test-connection'() {
+    const key = document.getElementById('s_key');
+    if (!key.value.trim()) { validateInput(key); key.focus(); showToast('先填写 API Key 再测试'); return; }
+    showToast('连接成功 · 320 ms（原型内模拟）');
+  },
+  'backup-now'() {
+    DB.backups.unshift({ name: 'worklog-backups', time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }), size: '49 KB', note: '手动备份' });
+    DB.backups.length = Math.min(DB.backups.length, 10);
+    renderOverlay(); showToast(`已备份到 ${BACKUP_DIR}`);
+  },
+  'restore-open'() {
+    openDialog('confirm', {
+      title: '从备份恢复？',
+      body: `会用最近一份备份（${esc(DB.backups[0].time)}）覆盖当前全部工作记录。恢复前会先把当前数据另存一份备份。`,
+      confirmLabel: '恢复',
+      onConfirm() { showToast('已从备份恢复（原型内模拟）'); },
+    });
+  },
+  'apply-snapshot'(el) {
+    const name = el.dataset.id;
+    CLAUDE_SNAPSHOTS.forEach((item) => { if (item.current) item.used = '刚刚'; item.current = item.name === name; });
+    renderOverlay(); showToast(`已切换到「${name}」`);
+  },
+  'new-snapshot'() { CLAUDE_SNAPSHOTS.push({ name: `快照 ${CLAUDE_SNAPSHOTS.length + 1}`, used: '刚刚', current: false }); renderOverlay(); showToast('已备份当前配置'); },
+  /* 通用 */
+  'copy-id'(el) { copyText(el.dataset.id, `已复制 ${el.dataset.id}`); },
+  'copy-path'(el) { copyText(el.dataset.path, '路径已复制'); },
+  'copy-sample'() { copyText(SAMPLE_PROMPT, '话术已复制'); },
+  'export-png'() { showToast('原型内模拟：导出当前导图为 PNG'); },
+  handoff(el) {
+    rememberTrigger(el);
+    const id = el.dataset.id;
+    const target = versionById(id) ? id : programVersions(id).sort((a, b) => b.ts - a.ts)[0]?.id;
+    if (!target) { openDialog('version', null, { programId: id, name: '', desc: '' }); return; }
+    if (state.menu) closeMenu();
+    const topbarAnchor = `[data-action="handoff"][data-id="${target}"]`;
+    state.popAt = state.wl.scope === target && document.querySelector(topbarAnchor) ? topbarAnchor : lastTrigger;
+    state.popId = target;
+    state.pop = 'handoff'; renderOverlay(); positionFloats();
+    document.getElementById('handoffCmd')?.focus();
+  },
+  menu(el) {
+    const signature = signatureOf(el);
+    if (state.menu && lastTrigger === signature) { closeMenu(); restoreFocus(signature); return; }
+    rememberTrigger(el);
+    state.popAt = signature;
+    state.menu = { key: el.dataset.menu, id: el.dataset.id };
+    renderOverlay(); positionFloats();
+  },
+  rename(el) {
+    const { key } = lastMenu || {};
+    const id = el.dataset.id;
+    if (key === 'mindmap') { const map = DB.mindmaps.find((item) => item.id === id); closeMenu(); openDialog('rename', { kind: 'mindmap', id }, { name: map.title }); return; }
+    state.wl.renaming = id;
+    closeMenu(); renderCtx();
+    const input = document.getElementById('renameInput');
+    if (input) { input.focus(); input.select(); }
+  },
+  'commit-rename'(el) {
+    const input = document.getElementById('renameInput');
+    const name = input.value.trim();
+    const target = programById(el.dataset.id) || versionById(el.dataset.id);
+    if (!name) { input.focus(); showToast('名称不能为空'); return; }
+    if (versionById(el.dataset.id) && DB.versions.some((version) => version.name === name && version.id !== target.id)) { input.focus(); showToast(`版本名「${name}」已被占用`); return; }
+    target.name = name;
+    state.wl.renaming = '';
+    renderCtx(); renderContent();
+    showToast(`已重命名为「${name}」`);
+  },
+  'cancel-rename'() { state.wl.renaming = ''; renderCtx(); },
+  'delete-version'(el) { closeMenu(); askDeleteVersion(el.dataset.id); },
+  'delete-program'(el) { closeMenu(); askDeleteProgram(el.dataset.id); },
+  undo() { const undo = state.toast?.undo; dismissToast(); if (undo) undo(); },
+};
+
+function confirmDialog() {
+  const box = document.querySelector('#popups .aw-dialog');
+  if (!box) return;
+  if (state.dialog !== 'confirm' && !validateContainer(box)) return;
+  const payload = state.dialogPayload || {};
+  const run = {
+    program() {
+      const program = { id: uid('g_'), name: state.form.name.trim(), desc: state.form.desc.trim() };
+      DB.programs.push(program);
+      state.dialog = 'created'; state.dialogPayload = { kind: 'program', id: program.id };
+      renderCtx(); renderContent(); renderOverlay();
+    },
+    version() {
+      const version = { id: uid('v_'), programId: state.form.programId, name: state.form.name.trim(), ts: Date.now() };
+      DB.versions.push(version);
+      state.wl.scope = version.id; state.wl.collapsed[version.programId] = false; state.wl.q = ''; closeCtxDrawer();
+      state.dialog = 'created'; state.dialogPayload = { kind: 'version', id: version.id };
+      renderCtx(); renderContent(); renderOverlay(); scrollTopReset();
+    },
+    entry: saveEntry,
+    meta() {
+      const card = DB.conclusions.find((item) => item.id === payload.id);
+      card.title = state.form.title.trim(); card.project = state.form.project; card.scope = state.form.project ? 'project' : 'personal';
+      card.version = state.form.version.trim(); card.tags = state.form.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
+      state.dialog = ''; state.dialogPayload = null; renderOverlay(); renderCtx(); renderPage(); showToast('信息已更新');
+    },
+    doc() {
+      const doc = { id: uid('d_'), folder: state.form.folder.trim() || '未分类', title: state.form.title.trim(), tags: [], project: '', version: '', stage: '', favorite: false, ts: Date.now(), body: mdToHtml(state.form.body) };
+      DB.docs.push(doc);
+      state.kn.doc = doc.id; state.kn.q = ''; state.kn.expanded = {};
+      state.dialog = ''; state.dialogPayload = null;
+      renderCtx(); renderContent(); renderOverlay(); scrollTopReset(); showToast('已新建文档');
+    },
+    rename() {
+      DB.mindmaps.find((map) => map.id === payload.id).title = state.form.name.trim();
+      state.dialog = ''; state.dialogPayload = null; renderOverlay(); renderContent(); showToast('已重命名');
+    },
+    confirm() { exitOverlay(() => { state.dialog = ''; state.dialogPayload = null; renderOverlay(); if (payload.onConfirm) payload.onConfirm(); }); },
+  }[state.dialog];
+  if (run) run();
+}
+const VIEW_PREFIX = { worklog: 'wl', conclusion: 'cc', knowledge: 'kn', mindmap: 'mm' };
+
+/* ================= 事件委托 ================= */
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action]');
+  // 点到菜单外面就收起菜单，再继续处理被点的控件
+  if (state.menu && !(el && el.dataset.action === 'menu')) closeMenu();
+  if (!el) return;
+  const handler = ACTIONS[el.dataset.action];
+  if (handler) handler(el);
+});
+
+document.addEventListener('input', (event) => {
+  const field = event.target.dataset?.field;
+  if (!field) return;
+  setByPath(field, event.target.value);
+  event.target.closest('.aw-search')?.classList.toggle('has-value', !!event.target.value);
+  if (field === 'form.body') { state.kn.dirty = state.form.body !== htmlToSrc(DB.docs.find((doc) => doc.id === state.kn.doc).body); const save = contentEl().querySelector('.aw-save'); if (save) save.dataset.state = state.kn.dirty ? 'dirty' : 'saved'; }
+  // 换了搜索词，之前手动点过的版本就不该再压过新的命中
+  if (field === 'cc.q') state.cc.rev = {};
+  if (field === 'wl.q' || field === 'cc.q' || field === 'mm.q') {
+    rerender(() => renderPage(), '#page');
+    const crumb = contentEl().querySelector('.aw-crumb');
+    if (crumb) crumb.textContent = crumbText();
+  }
+  if (field === 'kn.q') rerender(() => { renderCtx(); renderPage(); }, '#page');
+});
+
+document.addEventListener('change', (event) => {
+  const field = event.target.dataset?.field;
+  if (!field || field.startsWith('form.')) return;
+  setByPath(field, event.target.value);
+  renderCtx(); renderContent();
+});
+
+document.addEventListener('focusout', (event) => {
+  if (event.target.dataset?.validate) validateInput(event.target);
+});
+document.addEventListener('toggle', (event) => {
+  const key = event.target.dataset?.detail;
+  if (key) state.cc.details[key] = event.target.open;
+}, true);
+document.addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  if (form.dataset.form === 'rev') saveRevision(form, form.dataset.id);
+  if (form.dataset.form === 'settings') saveSettings(form);
+});
+
+document.addEventListener('keydown', (event) => {
+  const target = event.target;
+  const inDialog = !!target.closest?.('.aw-dialog');
+  // 对话框里在单行输入框按回车 = 确认；文本域里回车仍然换行
+  if (event.key === 'Enter' && inDialog && target.tagName === 'INPUT') { event.preventDefault(); confirmDialog(); return; }
+  if (target.id === 'renameInput' && event.key === 'Enter') { event.preventDefault(); ACTIONS['commit-rename']({ dataset: { id: target.dataset.id } }); return; }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    // 编辑态下 Ctrl/Cmd+S 保存当前内容
+    const revForm = state.cc.editing ? document.querySelector('form[data-form="rev"]') : null;
+    if (state.kn.editing) { event.preventDefault(); ACTIONS['save-doc'](); }
+    else if (revForm) { event.preventDefault(); saveRevision(revForm, state.cc.editing); }
+    else if (state.mm.open) { event.preventDefault(); ACTIONS['mm-save'](); }
+    return;
+  }
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    const tab = target.closest?.('.aw-tabs [role="tab"]');
+    if (!tab) return;
+    const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(tab);
+    const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    ACTIONS['settings-tab'](next); next.focus();
+    return;
+  }
+  if (event.key !== 'Escape') return;
+  if (state.menu) { closeMenu(); restoreFocus(lastTrigger); return; }
+  if (state.pop) { ACTIONS['close-pop'](); return; }
+  if (state.dialog) { closeDialog(); return; }
+  if (state.panel) { ACTIONS['close-panel'](); return; }
+  if (target.id === 'renameInput') { ACTIONS['cancel-rename'](); return; }
+  if (state.cc.editing) { ACTIONS['cancel-rev']({ dataset: {} }); return; }
+  if (state.kn.editing) { ACTIONS['cancel-edit'](); return; }
+  if (state.ctxOpen) { closeCtxDrawer(); awEl.dataset.ctxOpen = 'false'; }
+});
+
+['pointerover', 'focusin'].forEach((type) => document.addEventListener(type, (event) => {
+  if (state.toast && event.target.closest?.('.aw-toast')) clearTimeout(toastTimer);
+}));
+['pointerout', 'focusout'].forEach((type) => document.addEventListener(type, (event) => {
+  if (state.toast && event.target.closest?.('.aw-toast')) armToastTimer();
+}));
+
+/* ================= 地址栏状态：方便把某一屏直接分享出来 ================= */
+function syncHash() {
+  const params = new URLSearchParams();
+  ['view', 'scene', 'width', 'theme'].forEach((key) => params.set(key, state[key]));
+  if (state.wl.scope !== 'recent') params.set('scope', state.wl.scope);
+  if (state.cc.open) params.set('card', state.cc.open);
+  if (state.panel) params.set('panel', state.panel);
+  if (state.kn.doc !== 'd_1' && state.view === 'knowledge') params.set('doc', state.kn.doc);
+  if (state.mm.open) params.set('map', state.mm.open);
+  try {
+    history.replaceState(null, '', `#${params.toString()}`);
+  } catch (error) {
+    // 嵌在受限 iframe 里时改地址栏会被拒绝：原型功能不受影响，只在控制台留痕
+    console.warn('地址栏状态同步失败：', error.message);
+  }
+}
+function applyHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (VIEWS[params.get('view')]) state.view = params.get('view');
+  if (['normal', 'empty', 'error', 'loading'].includes(params.get('scene'))) state.scene = params.get('scene');
+  if (['light', 'dark'].includes(params.get('theme'))) state.theme = params.get('theme');
+  if (['auto', '802'].includes(params.get('width'))) state.width = params.get('width');
+  if (versionById(params.get('scope'))) state.wl.scope = params.get('scope');
+  const card = DB.conclusions.find((item) => item.id === params.get('card'));
+  if (card) state.cc.open = card.id;
+  if (['guide', 'settings'].includes(params.get('panel'))) state.panel = params.get('panel');
+  if (DB.docs.some((doc) => doc.id === params.get('doc'))) state.kn.doc = params.get('doc');
+  if (DB.mindmaps.some((map) => map.id === params.get('map'))) { state.mm.open = params.get('map'); state.mm.mode = DB.mindmaps.find((map) => map.id === state.mm.open).mode; }
+}
+
+/* ================= 原型控制条（不属于产品界面） ================= */
+const PROTO_GROUPS = [
+  ['scene', '场景', [['normal', '正常'], ['empty', '首次使用'], ['error', '后端未启动'], ['loading', '加载中']]],
+  ['width', '视口', [['auto', '自适应'], ['802', '802（uTools）']]],
+  ['theme', '主题', [['light', '浅色'], ['dark', '深色']]],
+];
+function renderProtoControls() {
+  PROTO_GROUPS.forEach(([key, label, options]) => {
+    const host = document.getElementById(`proto${key[0].toUpperCase()}${key.slice(1)}`);
+    if (!host) return;
+    host.innerHTML = options.map(([value, text]) => `<button type="button" data-proto="${key}" data-value="${value}" aria-pressed="${state[key] === value}">${text}</button>`).join('');
+  });
+  awEl.dataset.width = state.width;
+}
+document.querySelector('.proto').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-proto]');
+  if (!button) return;
+  const { proto, value } = button.dataset;
+  state[proto] = value;
+  if (proto === 'theme') { applyTheme(); return; }
+  renderProtoControls();
+  renderAll();
+  armLoading();
+});
+
+/* ================= 启动 ================= */
+applyHash();
+applyTheme();
+renderAll();
+armLoading();
+// 供自动化与画布取稿使用：读取状态、切换到任意一屏
+window.awProto = { state, DB, render: renderAll, renderContent, openDialog, applyTheme };
+})();
+</script>
+</body>
+</html>
