@@ -1,5 +1,6 @@
 // frontend/src/components/worklog/WorklogView.tsx
-// 工作记录页(应用默认落地视图):左栏「建设主题 → 版本」树 + 右栏条目流。
+// 工作记录页(应用默认落地视图):左栏「最近 + 建设主题 → 版本」树 + 右栏条目流。
+// 未选版本 = 「最近」:跨版本取最新几条、按天分组;选了版本看该版本的全部记录。
 // 数据局部 state(单一树,能局部不全局);每次操作后重拉全树(读不缓存,与后端锁协议一致)。
 // 项目已降为字典(路径归属/筛选),路径绑定与三态展示移到「项目字典」弹窗。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,11 +23,20 @@ import { ProjectDictionaryDialog } from './ProjectDictionaryDialog';
 import { EntryItem } from './EntryItem';
 import { NewEntryForm } from './NewEntryForm';
 import { AiGuideView } from './AiGuideView';
-import { WorkStageMultiSelect } from '@/components/common/WorkStageMultiSelect';
 import { SearchInput } from '@/components/common/SearchInput';
 import { WorkspaceLayout, WorkspaceSidebar, WorkspaceToolbar } from '@/components/layout/WorkspaceLayout';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import type { StageFilter } from '@/lib/workStage';
-import { filterEntries } from './searchFilter';
+import { filterEntries, type VisibleEntry } from './searchFilter';
+import { groupEntriesByDay } from './recentDays';
+import { FilterPopover } from '@/components/common/FilterPopover';
+import { WorklogEmptyState, resolveWorklogEmptyKind } from './WorklogEmptyState';
 
 const errMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -35,7 +45,8 @@ export function WorklogView() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selection, setSelection] = useState<VersionSelection>({});
-  const [mode, setMode] = useState<'entries' | 'guide'>('entries');
+  /** AI 使用指南:侧滑面板,从右侧滑入,不顶替当前页面 */
+  const [guideOpen, setGuideOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [keyword, setKeyword] = useState(''); // 全局模糊搜索(标题/详情/文件路径)
   const [stageFilter, setStageFilter] = useState<StageFilter>([]);
@@ -87,13 +98,21 @@ export function WorklogView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 打点变化即意图
   }, [worklogEnterTick]);
 
-  // 可见条目:keyword 非空 → 全局搜索(忽略树选择);否则按树选择(版本)过滤。新在前。
-  const { entries: visibleEntries, isSearching } = useMemo(
+  // 可见条目:keyword 非空 → 全局搜索(忽略树选择);否则按树选择(版本)过滤,
+  // 未选版本 = 「最近」(跨版本、有条数上限)。新在前。
+  const { entries: visibleEntries, isSearching, total: matchedTotal } = useMemo(
     () => filterEntries(data, selection, keyword, stageFilter, relatedFilter, projectFilter),
     [data, selection, keyword, stageFilter, relatedFilter, projectFilter],
   );
-  // 仅关联筛选时也视为全局视图(不要求树选择);项目/阶段筛选只做叠加,不单独触发加载
-  const noSelection = !isSearching && !selection.versionId && !relatedFilter;
+  // 「最近」的条目来自不同主题/版本,按天归拢才看得出时间线;搜索与具体版本平铺
+  const isRecentView = !isSearching && !selection.versionId;
+  // 跨版本的列表里每条都带「主题 / 版本」,才知道它属于哪件事
+  const showBreadcrumb = isSearching || !selection.versionId;
+  const dayGroups = useMemo(
+    () => (isRecentView ? groupEntriesByDay(visibleEntries) : []),
+    [isRecentView, visibleEntries],
+  );
+  const filtersActive = stageFilter.length > 0 || !!projectFilter || !!relatedFilter;
 
   // 「关联项目」下拉选项:全树条目 relatedProjects 去重(名称快照,与筛选口径一致)
   const relatedProjectOptions = useMemo(() => {
@@ -210,7 +229,6 @@ export function WorklogView() {
       };
       const result = await worklogApi.record(payload);
       setCreating(false);
-      setMode('entries');
       setSelection({ versionId: input.versionId });
       await refresh();
       toast.success('已记录');
@@ -247,30 +265,46 @@ export function WorklogView() {
 
   const handleSelect = (sel: VersionSelection) => {
     setSelection(sel);
-    setMode('entries'); // 指南模式下点树 = 返回条目列表
   };
+
+  const clearFilters = () => {
+    setStageFilter([]);
+    setProjectFilter('');
+    setRelatedFilter('');
+  };
+
+  /** 条目卡:跨版本的列表带上「主题 / 版本」面包屑 */
+  const renderEntry = ({ entry, version, program }: VisibleEntry) => (
+    <EntryItem
+      key={entry.id}
+      entry={entry}
+      contextLabel={showBreadcrumb ? [program, version].filter(Boolean).join(' / ') : undefined}
+      expandAll={expandAll}
+      onSave={handleSave}
+      onDelete={handleDeleteEntry}
+      onRelatedClick={handleRelatedBadgeClick}
+    />
+  );
 
   if (loading) {
     return <div className="text-muted-foreground flex h-full items-center justify-center text-sm">加载工作记录…</div>;
   }
 
-  const emptyHint = loadFailed
-    ? '加载失败,点左上角刷新重试(后端可能未启动)。'
-    : noSelection
-      ? '数据量较大,默认不加载全部。请在左侧选择版本查看记录。'
-      : relatedFilter
-        ? `没有关联「${relatedFilter}」的记录。`
-        : isSearching || stageFilter.length > 0 || projectFilter
-          ? '当前筛选条件下没有匹配的记录。'
-          : '还没有记录。让 AI 干完活调用 record_work,或点「+ 记一条」手动记录。';
+  const emptyKind = resolveWorklogEmptyKind({
+    creating,
+    visibleCount: visibleEntries.length,
+    loadFailed,
+    hasScope: data.programs.length > 0 || data.versions.length > 0,
+    isSearching,
+    hasFilters: filtersActive,
+    versionSelected: !!selection.versionId,
+  });
 
   const titleText = isSearching
     ? `搜索「${keyword.trim()}」`
     : selection.versionId
       ? `${selectedProgram?.name ?? '主题'} / ${selectedVersion?.name ?? '版本'}`
-      : relatedFilter
-        ? `关联「${relatedFilter}」`
-        : '工作记录';
+      : '最近记录';
 
   // 弹窗目标从最新树数据反查;目标被外部删除时弹窗自动卸载
   const deleteTargetVersion = deleteVersionId
@@ -282,6 +316,8 @@ export function WorklogView() {
 
   return (
     <WorkspaceLayout
+      sidebarLabel="建设主题"
+      selectionKey={selection.versionId ?? ''}
       sidebar={(
         <WorkspaceSidebar
           title="工作记录"
@@ -305,9 +341,9 @@ export function WorklogView() {
                 <FolderGit2 className="size-3.5" />
               </Button>
               <Button
-                variant={mode === 'guide' ? 'secondary' : 'ghost'} size="sm" className="size-7 p-0"
+                variant="ghost" size="sm" className="size-7 p-0"
                 title="AI 使用指南(什么时候让 AI 调用什么工具)"
-                onClick={() => setMode((m) => (m === 'guide' ? 'entries' : 'guide'))}
+                onClick={() => setGuideOpen(true)}
               >
                 <BookOpenText className="size-3.5" />
               </Button>
@@ -332,65 +368,42 @@ export function WorklogView() {
           />
         </WorkspaceSidebar>
       )}
-      toolbar={mode === 'guide' ? undefined : (
+      toolbar={(
         <WorkspaceToolbar
           search={(
             <SearchInput
               value={keyword}
               onChange={setKeyword}
-              placeholder="搜索条目:标题 / 详情 / 文件路径(全局,不分版本)"
+              placeholder="搜索记录：标题、内容、文件路径"
               ariaLabel="搜索工作记录"
             />
           )}
           title={(
             <>
               {titleText}
-              {relatedFilter && (isSearching || selection.versionId) && (
+              {relatedFilter && (
                 <span className="text-muted-foreground ml-2 text-xs font-normal">· 筛选关联「{relatedFilter}」</span>
               )}
-              {projectFilter && !noSelection && (
+              {projectFilter && (
                 <span className="text-muted-foreground ml-2 text-xs font-normal">· 筛选项目「{projectFilter}」</span>
               )}
-              {!noSelection && (
+              {visibleEntries.length > 0 && (
                 <span className="text-muted-foreground ml-2 text-xs font-normal">{visibleEntries.length} 条</span>
               )}
             </>
           )}
           actions={(
             <>
-              {projectOptions.length > 0 && (
-                <select
-                  aria-label="按项目筛选"
-                  title="只看实际改动归属指定项目的记录(可与版本选择叠加)"
-                  value={projectFilter}
-                  onChange={(e) => setProjectFilter(e.target.value)}
-                  className="border-input bg-background h-8 w-32 shrink-0 rounded-md border px-2 text-xs"
-                >
-                  <option value="">全部项目</option>
-                  {projectOptions.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              )}
-              {relatedProjectOptions.length > 0 && (
-                <select
-                  aria-label="按关联项目筛选"
-                  title="只看关联了指定项目的记录"
-                  value={relatedFilter}
-                  onChange={(e) => setRelatedFilter(e.target.value)}
-                  className="border-input bg-background h-8 shrink-0 rounded-md border px-2 text-xs"
-                >
-                  <option value="">全部关联项目</option>
-                  {relatedProjectOptions.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              )}
-              <WorkStageMultiSelect
-                value={stageFilter}
-                onChange={setStageFilter}
-                ariaLabel="按阶段筛选"
-                className="w-36"
+              <FilterPopover
+                noun="记录"
+                value={{ project: projectFilter, relatedProject: relatedFilter, stage: stageFilter }}
+                onChange={(next) => {
+                  setProjectFilter(next.project ?? '');
+                  setRelatedFilter(next.relatedProject ?? '');
+                  setStageFilter(next.stage);
+                }}
+                projectOptions={projectOptions}
+                relatedProjectOptions={relatedProjectOptions}
               />
               {visibleEntries.length > 0 && (
                 <Button
@@ -405,7 +418,7 @@ export function WorklogView() {
               <Button
                 size="sm"
                 className="h-8 shrink-0 px-3 text-xs"
-                onClick={() => { setCreating(true); setMode('entries'); }}
+                onClick={() => setCreating(true)}
               >
                 <Plus className="size-3.5" />记一条
               </Button>
@@ -414,36 +427,53 @@ export function WorklogView() {
         />
       )}
     >
-      {mode === 'guide' ? (
-        <AiGuideView />
-      ) : (
-        <div className="mx-auto max-w-3xl space-y-3 p-4 @xl:p-6">
-          {creating && (
-            <NewEntryForm
-              versions={versionOptions}
-              defaultVersionId={selection.versionId ?? ''}
-              onCreate={handleCreate}
-              onCancel={() => setCreating(false)}
-            />
-          )}
+      {/* 条目展开后是「正文 + 文件/改动」两栏,内容列放宽才放得下;窄窗口自动堆叠 */}
+      <div className="mx-auto max-w-5xl space-y-4 p-4 @xl:p-6">
+        {creating && (
+          <NewEntryForm
+            versions={versionOptions}
+            defaultVersionId={selection.versionId ?? ''}
+            onCreate={handleCreate}
+            onCancel={() => setCreating(false)}
+          />
+        )}
 
-          {visibleEntries.length === 0 && !creating ? (
-            <p className="text-muted-foreground py-12 text-center text-sm">{emptyHint}</p>
-          ) : (
-            visibleEntries.map(({ entry, version }) => (
-              <EntryItem
-                key={entry.id}
-                entry={entry}
-                contextLabel={isSearching || relatedFilter ? version : undefined}
-                expandAll={expandAll}
-                onSave={handleSave}
-                onDelete={handleDeleteEntry}
-                onRelatedClick={handleRelatedBadgeClick}
-              />
-            ))
-          )}
-        </div>
-      )}
+        {emptyKind ? (
+          <WorklogEmptyState
+            kind={emptyKind}
+            versionName={selectedVersion?.name}
+            hasKeyword={isSearching}
+            hasFilters={filtersActive}
+            actions={{
+              openGuide: () => setGuideOpen(true),
+              createProgram: () => setProgramDialogOpen(true),
+              createEntry: () => setCreating(true),
+              clearSearch: () => setKeyword(''),
+              clearFilters,
+              retry: () => void refresh(),
+            }}
+          />
+        ) : (
+          <>
+            {dayGroups.length > 0 ? (
+              // 「最近」按天分组;同一天的条目新在前
+              dayGroups.map((group, index) => (
+                <section key={`${group.day}-${index}`} aria-label={`${group.day}的记录`} className="space-y-3">
+                  <h2 className="text-muted-foreground text-xs font-medium">{group.day}</h2>
+                  {group.items.map(renderEntry)}
+                </section>
+              ))
+            ) : (
+              <div className="space-y-3">{visibleEntries.map(renderEntry)}</div>
+            )}
+            {matchedTotal > visibleEntries.length && (
+              <p className="text-muted-foreground py-2 text-center text-xs">
+                共 {matchedTotal} 条，只显示最近 {visibleEntries.length} 条。要看某个版本的全部记录，在左侧选择版本。
+              </p>
+            )}
+          </>
+        )}
+      </div>
 
       <ProgramDialog
         open={programDialogOpen}
@@ -486,6 +516,20 @@ export function WorklogView() {
         onOpenChange={setProjectDialogOpen}
         onChanged={() => refresh()}
       />
+
+      {/* AI 使用指南:侧滑面板,不打断当前页面 */}
+      <Sheet open={guideOpen} onOpenChange={setGuideOpen}>
+        <SheetContent className="w-3/4 gap-0 overflow-y-auto p-6 sm:max-w-[520px]">
+          <SheetHeader className="pr-10">
+            <SheetTitle className="text-xl">AI 使用指南</SheetTitle>
+            <SheetDescription>
+              在终端(Claude Code/ZCode)对 AI 说下面这些话,它就会调用对应的工作记录工具。
+              干完活先记录、再汇报——成果不留在对话里。
+            </SheetDescription>
+          </SheetHeader>
+          <AiGuideView />
+        </SheetContent>
+      </Sheet>
     </WorkspaceLayout>
   );
 }

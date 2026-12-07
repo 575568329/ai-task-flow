@@ -1,5 +1,7 @@
 // frontend/src/components/worklog/EntryItem.tsx
-// 条目卡:title/tags/date/上下文徽标/files 徽标 + detail markdown + diff 折叠 + 内联编辑/删除。
+// 条目卡:title/tags/date/上下文徽标 + 详细说明 + 涉及文件与改动。
+// 折叠时只露详细说明的前两节,底部一行写明还有什么没露出来(涉及文件 N · diff +a −b);
+// 展开后左栏是正文,右栏是文件清单与 diff——卡片够宽才并排,窄窗口上下堆叠。
 // 编辑为 partial 提交:表单外字段(diff/files)不回传即保留,不会被抹掉。
 // 条目直接归属版本,update 不支持跨版本搬移,卡片不再提供挪版本入口。
 import { useEffect, useMemo, useState } from 'react';
@@ -9,19 +11,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { DiffViewer } from '@/components/DiffViewer';
+import { DiffViewer, DIFF_ADD_TEXT_CLASS, DIFF_DEL_TEXT_CLASS, countDiffLines } from '@/components/DiffViewer';
 import { MessageContent } from '@/components/common/MessageContent';
 import { WorkStageBadge } from '@/components/common/WorkStageBadge';
 import { CopyIdButton } from '@/components/common/CopyIdButton';
 import { WorkStageSelect } from '@/components/common/WorkStageSelect';
 import { toast } from '@/components/ui/toaster';
-import { plainTextExcerpt } from '@/lib/markdownText';
+import { COLLAPSED_SECTIONS, splitDetailSections } from './detailSections';
 import { cn } from '@/lib/utils';
-import type { WorklogEntry, WorkStage } from '@ai-task-flow/shared';
+import type { WorklogEntry, WorklogEntryFile, WorkStage } from '@ai-task-flow/shared';
 
 interface EntryItemProps {
   entry: WorklogEntry;
-  /** 上下文徽标文本(如全局搜索结果里的版本名),不传则不显示 */
+  /** 上下文徽标文本(如「最近」里的「主题 / 版本」、全局搜索结果里的版本名),不传则不显示 */
   contextLabel?: string;
   /** 全局展开/收起信号：true=全部展开，false=全部收起，null/undefined=各卡自管 */
   expandAll?: boolean | null;
@@ -29,6 +31,39 @@ interface EntryItemProps {
   onDelete: (id: string) => Promise<void>;
   /** 点击关联项目徽标(按该项目名筛选);不传则徽标不可交互 */
   onRelatedClick?: (name: string) => void;
+}
+
+/** 折叠态底部那一行:先说还有什么没露出来;只有正文被截断时才写「展开全文」 */
+function describeHidden(fileCount: number, diffCounts: { additions: number; deletions: number } | null): string {
+  const parts: string[] = [];
+  if (fileCount > 0) parts.push(`涉及文件 ${fileCount}`);
+  if (diffCounts) {
+    const hasChanges = diffCounts.additions > 0 || diffCounts.deletions > 0;
+    parts.push(hasChanges ? `diff +${diffCounts.additions} −${diffCounts.deletions}` : 'diff');
+  }
+  return parts.join(' · ') || '展开全文';
+}
+
+/** 文件引用的行号区间,如 :12-40;没有行号时为空 */
+function lineRange(file: WorklogEntryFile): string {
+  if (!file.startLine) return '';
+  const end = file.endLine && file.endLine !== file.startLine ? `-${file.endLine}` : '';
+  return `:${file.startLine}${end}`;
+}
+
+/** 贴着卡片底边的整行按钮(展开 / 收起) */
+function BottomBar({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <div className="-mx-4 -mb-4 mt-3 border-t">
+      <Button
+        variant="ghost"
+        className="text-muted-foreground hover:text-foreground h-10 w-full rounded-none text-xs"
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </div>
+  );
 }
 
 export function EntryItem({
@@ -49,6 +84,15 @@ export function EntryItem({
   useEffect(() => {
     if (expandAll !== null && expandAll !== undefined) setExpanded(expandAll);
   }, [expandAll]);
+
+  // tags 渲染去重稳定 key
+  const uniqueTags = useMemo(() => [...new Set(entry.tags ?? [])], [entry.tags]);
+  const sections = useMemo(() => splitDetailSections(entry.detail), [entry.detail]);
+  const diffCounts = useMemo(() => (entry.diff ? countDiffLines(entry.diff) : null), [entry.diff]);
+  const fileCount = entry.files?.length ?? 0;
+  const hasSide = fileCount > 0 || diffCounts !== null;
+  const hasHiddenSections = sections.length > COLLAPSED_SECTIONS;
+  const toggleExpanded = () => setExpanded((value) => !value);
 
   const startEdit = () => {
     setExpanded(true);
@@ -81,11 +125,9 @@ export function EntryItem({
     if (e.key === 'Escape') { e.preventDefault(); setEditing(false); }
   };
 
-  // tags 渲染去重稳定 key
-  const uniqueTags = useMemo(() => [...new Set(entry.tags ?? [])], [entry.tags]);
-
   return (
-    <article className="group bg-card border overflow-hidden rounded-lg p-4 space-y-3">
+    // @container/entry:正文与右栏是否并排,按卡片自己的宽度定(内容列变窄、窄窗口时自动堆叠)
+    <article className="group bg-card border overflow-hidden rounded-lg p-4 space-y-3 @container/entry">
       {editing ? (
         <div className="space-y-3" onKeyDown={onKeyDown}>
           <div className="space-y-1.5">
@@ -218,7 +260,7 @@ export function EntryItem({
                 variant="ghost"
                 size="sm"
                 className="h-6 shrink-0 px-2 text-xs"
-                onClick={() => setExpanded((value) => !value)}
+                onClick={toggleExpanded}
               >
                 {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
                 {expanded ? '收起' : '展开'}
@@ -226,65 +268,90 @@ export function EntryItem({
             </div>
           </header>
 
-          {entry.files?.length ? (
-            <details className="text-xs">
-              <summary className="text-muted-foreground flex cursor-pointer items-center gap-1">
-                <FileCode2 className="size-3.5" />
-                涉及文件 ({entry.files.length})
-              </summary>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {entry.files.map((f, i) => (
-                  <code
-                    key={`${f.path}:${f.startLine ?? i}`}
-                    title={f.startLine ? `${f.path}:${f.startLine}${f.endLine && f.endLine !== f.startLine ? `-${f.endLine}` : ''}` : f.path}
-                    className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs"
-                  >
-                    {f.path}
-                    {f.startLine ? `:${f.startLine}` : ''}
-                  </code>
-                ))}
-              </div>
-            </details>
-          ) : null}
-
           {expanded ? (
-            <div className="text-sm leading-relaxed">
-              <MessageContent content={entry.detail} />
-            </div>
-          ) : (
-            <p className="text-muted-foreground line-clamp-3 text-sm">
-              {entry.detail.trim() ? plainTextExcerpt(entry.detail) : '无详细说明'}
-            </p>
-          )}
-
-          {expanded && entry.diff ? (
-            <div>
-              <button
-                type="button"
-                onClick={() => setDiffOpen((v) => !v)}
-                className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-xs"
-              >
-                {diffOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                {diffOpen ? '收起 diff' : '展开 diff'}
-              </button>
-              {diffOpen && (
-                <div className="mt-2 max-h-96 overflow-auto rounded-md border">
-                  <DiffViewer text={entry.diff} className="p-2 text-xs" />
-                </div>
+            <div className="grid grid-cols-1 gap-4 @min-[720px]/entry:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]">
+              <div className="min-w-0 text-sm leading-relaxed">
+                <MessageContent content={entry.detail} />
+              </div>
+              {hasSide && (
+                <aside
+                  aria-label="涉及的文件与改动"
+                  className="bg-sidebar min-w-0 self-start rounded-md border p-3 text-xs"
+                >
+                  {fileCount > 0 && (
+                    <>
+                      <h4 className="text-muted-foreground mb-2 font-medium">涉及的文件 · {fileCount}</h4>
+                      <ul className="space-y-1.5">
+                        {entry.files?.map((file, index) => (
+                          <li
+                            key={`${file.path}:${file.startLine ?? index}`}
+                            title={`${file.path}${lineRange(file)}`}
+                            className="bg-card flex items-start gap-1.5 rounded border px-2 py-1.5 font-mono"
+                          >
+                            <FileCode2 className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
+                            <span className="min-w-0 break-all">
+                              {file.path}
+                              <span className="text-muted-foreground">{lineRange(file)}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {entry.diff && (
+                    <div className={fileCount > 0 ? 'mt-3' : undefined}>
+                      {/* 真实 diff 可能有几千行,默认收起;点开才渲染,「全部展开」时不会一次铺满 */}
+                      <button
+                        type="button"
+                        aria-expanded={diffOpen}
+                        onClick={() => setDiffOpen((value) => !value)}
+                        className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-xs"
+                      >
+                        {diffOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                        {diffOpen ? '收起 diff' : '展开 diff'}
+                        <span className={DIFF_ADD_TEXT_CLASS}>+{diffCounts?.additions}</span>
+                        <span className={DIFF_DEL_TEXT_CLASS}>−{diffCounts?.deletions}</span>
+                      </button>
+                      {diffOpen && (
+                        <div className="mt-2 max-h-96 overflow-auto rounded-md border">
+                          <DiffViewer text={entry.diff} className="p-2 text-xs" />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </aside>
               )}
             </div>
-          ) : null}
+          ) : (
+            <>
+              {/* 折叠:只露前两节,每节最多四行 */}
+              {sections.length === 0 ? (
+                <p className="text-muted-foreground text-sm">无详细说明</p>
+              ) : (
+                <div className="space-y-3 text-sm leading-relaxed">
+                  {sections.slice(0, COLLAPSED_SECTIONS).map((section, index) => (
+                    <div key={index} className="line-clamp-4">
+                      <MessageContent content={section} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {/* 正文还有后文、或有文件与改动没露出来,才给这一行;全看得到时标题行的开关即可 */}
+              {(hasHiddenSections || hasSide) && (
+                <BottomBar onClick={toggleExpanded}>
+                  <ChevronRight className="size-3.5" />
+                  {describeHidden(fileCount, diffCounts)}
+                </BottomBar>
+              )}
+            </>
+          )}
 
-          <div className="-mx-4 -mb-4 mt-3 border-t">
-            <Button
-              variant="ghost"
-              className="text-muted-foreground hover:text-foreground h-10 w-full rounded-none text-xs"
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-              {expanded ? '收起' : '展开全文'}
-            </Button>
-          </div>
+          {expanded && (
+            <BottomBar onClick={toggleExpanded}>
+              <ChevronDown className="size-3.5" />
+              收起
+            </BottomBar>
+          )}
         </>
       )}
     </article>

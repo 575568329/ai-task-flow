@@ -1,4 +1,4 @@
-import { WORK_STAGE_LABELS, type WorkStage } from '@ai-task-flow/shared';
+import { WORK_STAGES, WORK_STAGE_LABELS, type WorkStage } from '@ai-task-flow/shared';
 
 /** 筛选维度里的「未标注」伪值:旧记录没有 stage */
 export const UNSET_STAGE = 'unset' as const;
@@ -7,6 +7,9 @@ export type StageFilterItem = WorkStage | typeof UNSET_STAGE;
 
 /** 多选阶段筛选:空数组 = 全部(不做阶段过滤) */
 export type StageFilter = StageFilterItem[];
+
+/** 阶段筛选的全部选项:8 个阶段 + 「未标注」(下拉与切换按钮共用) */
+export const STAGE_FILTER_OPTIONS: StageFilterItem[] = [...WORK_STAGES.map((stage) => stage.id), UNSET_STAGE];
 
 /** 阶段筛选项的展示文案 */
 export function stageFilterLabel(value: string): string {

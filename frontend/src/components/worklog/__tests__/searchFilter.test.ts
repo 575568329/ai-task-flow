@@ -1,7 +1,7 @@
 // frontend/src/components/worklog/__tests__/searchFilter.test.ts
 // 搜索过滤纯函数测试:关键字命中语义(与后端 query_work 一致)/版本定位/全局搜索忽略树选择/组合过滤。
 import { describe, it, expect } from 'vitest';
-import { filterEntries, matchesKeyword } from '../searchFilter';
+import { filterEntries, matchesKeyword, RECENT_LIMIT } from '../searchFilter';
 import type { WorklogData, WorklogEntry } from '@ai-task-flow/shared';
 
 function entry(over: Partial<WorklogEntry>): WorklogEntry {
@@ -69,8 +69,55 @@ describe('filterEntries', () => {
     expect(entries.map((e) => e.entry.id)).toEqual(['e_c']); // 树选择被忽略
   });
 
-  it('should not load all entries when no selection and no keyword', () => {
-    expect(filterEntries(data, {}, '').entries).toEqual([]);
+  it('should list the newest entries across versions when no version is selected (recent view)', () => {
+    const { entries, isSearching, total } = filterEntries(data, {}, '');
+    expect(isSearching).toBe(false);
+    // 「最近」是跨版本的浏览视图,新在前
+    expect(entries.map((e) => e.entry.id)).toEqual(['e_d', 'e_c', 'e_a', 'e_b']);
+    expect(total).toBe(4);
+  });
+
+  it('should cap the recent view at RECENT_LIMIT and report the total', () => {
+    const big: WorklogData = {
+      projects: [], programs: [{ id: 'g_1', name: '建设主题', createdAt: 1 }],
+      versions: [
+        {
+          id: 'v_big', name: 'V1', programId: 'g_1', createdAt: 1,
+          entries: Array.from({ length: RECENT_LIMIT + 3 }, (_, index) =>
+            entry({ id: `b_${index}`, createdAt: index, stage: index === 0 ? 'review' : 'dev' })),
+        },
+        { id: 'v_small', name: 'V2', programId: 'g_1', createdAt: 2, entries: [entry({ id: 's_1', createdAt: 100 })] },
+      ],
+    };
+    const recent = filterEntries(big, {}, '');
+    expect(recent.entries).toHaveLength(RECENT_LIMIT);
+    expect(recent.entries[0].entry.id).toBe('s_1'); // 最新的一条排在最前
+    expect(recent.total).toBe(RECENT_LIMIT + 4);
+
+    // 选了具体版本看全部,不截断;全局搜索也不截断
+    expect(filterEntries(big, { versionId: 'v_big' }, '').entries).toHaveLength(RECENT_LIMIT + 3);
+    expect(filterEntries(big, {}, '标题').entries).toHaveLength(RECENT_LIMIT + 4);
+
+    // 筛选先于截断:只留下最近 12 条开发阶段的记录
+    const devOnly = filterEntries(big, {}, '', ['dev']);
+    expect(devOnly.entries.every((e) => e.entry.stage === 'dev')).toBe(true);
+    expect(devOnly.entries).toHaveLength(RECENT_LIMIT);
+    expect(devOnly.total).toBe(RECENT_LIMIT + 2);
+  });
+
+  it('should tag entries with their program name for the breadcrumb', () => {
+    const { entries } = filterEntries(data, {}, '');
+    const byId = Object.fromEntries(entries.map((e) => [e.entry.id, e]));
+    expect(byId.e_c.program).toBe('建设主题');
+    expect(byId.e_c.version).toBe('V8.0.5');
+  });
+
+  it('should leave the program undefined when the version has no program', () => {
+    const orphan: WorklogData = {
+      projects: [], programs: [],
+      versions: [{ id: 'v_x', name: 'V0.0.1', programId: 'g_gone', createdAt: 1, entries: [entry({ id: 'e_x' })] }],
+    };
+    expect(filterEntries(orphan, {}, '').entries[0].program).toBeUndefined();
   });
 
   it('should filter by multiple stages and unset stage', () => {
@@ -153,7 +200,8 @@ describe('filterEntries', () => {
     // 任一条件不匹配即空
     expect(filterEntries(combo, { versionId: 'v_1' }, '', ['dev'], '不存在的关联', 'P1').entries)
       .toHaveLength(0);
-    // 仅项目筛选(无树选择/无关键字/无关联)不加载全部,返回空(产品取舍)
-    expect(filterEntries(combo, {}, '', [], undefined, 'P1').entries).toHaveLength(0);
+    // 仅项目筛选(未选版本):落在「最近」范围里,新在前
+    expect(filterEntries(combo, {}, '', [], undefined, 'P1').entries.map((e) => e.entry.id))
+      .toEqual(['m4', 'm1', 'm3']);
   });
 });

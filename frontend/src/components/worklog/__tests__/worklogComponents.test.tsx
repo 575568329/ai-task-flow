@@ -1,7 +1,7 @@
 // frontend/src/components/worklog/__tests__/worklogComponents.test.tsx
 // 工作记录页组件测试:partial 编辑保存(diff 不丢)、删除二次确认、AI 指南渲染全部工具。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { EntryItem } from '../EntryItem';
 import { AiGuideView } from '../AiGuideView';
 import { WORKLOG_TOOL_CATALOG, type WorklogEntry } from '@ai-task-flow/shared';
@@ -42,6 +42,9 @@ function makeEntry(overrides: Partial<WorklogEntry> = {}): WorklogEntry {
 describe('EntryItem', () => {
   const baseProps = {};
 
+  /** 折叠态卡片底部那一行(「涉及文件 N · diff +a −b」或「展开全文」) */
+  const getFootButton = () => screen.getByRole('button', { name: /^(涉及文件|diff|展开全文)/ });
+
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -50,14 +53,97 @@ describe('EntryItem', () => {
     cleanup(); // vitest 未开 globals,RTL 不会自动卸载,多次 render 会累积 DOM
   });
 
-  it('should render title, tags, date and file badges', () => {
+  it('should render title, tags, date and the file count when collapsed', () => {
     render(
       <EntryItem {...baseProps} entry={makeEntry()} onSave={vi.fn()} onDelete={vi.fn()} />,
     );
     expect(screen.getByText('砍掉任务派发链路')).toBeInTheDocument();
     expect(screen.getByText('refactor')).toBeInTheDocument();
     expect(screen.getByText('2026-11-17')).toBeInTheDocument();
-    expect(screen.getByText(/backend\/src\/server\.ts:12/)).toBeInTheDocument();
+    // 折叠时只露数量;文件清单要展开后才出现在右栏
+    expect(getFootButton()).toHaveTextContent('涉及文件 1');
+    expect(screen.queryByText(/backend\/src\/server\.ts:12/)).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '涉及的文件与改动' })).toBeNull();
+  });
+
+  it('should put the detail and the files in two columns when expanded', () => {
+    render(
+      <EntryItem {...baseProps} entry={makeEntry()} onSave={vi.fn()} onDelete={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByText('展开'));
+
+    const side = screen.getByRole('complementary', { name: '涉及的文件与改动' });
+    expect(side).toHaveTextContent('backend/src/server.ts:12-40');
+    // 正文在左栏,右栏只有文件与改动
+    expect(within(side).queryByText('删除 workflow 域')).toBeNull();
+    expect(screen.getByText('删除 workflow 域')).toBeInTheDocument();
+  });
+
+  it('should not render the side column when the entry has neither files nor diff', () => {
+    render(
+      <EntryItem {...baseProps} entry={makeEntry({ files: undefined, diff: undefined })} onSave={vi.fn()} onDelete={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByText('展开'));
+
+    expect(screen.queryByRole('complementary', { name: '涉及的文件与改动' })).toBeNull();
+    expect(screen.getByText('删除 workflow 域')).toBeInTheDocument();
+  });
+
+  it('should show only the first two sections when collapsed', () => {
+    render(
+      <EntryItem
+        {...baseProps}
+        entry={makeEntry({ detail: '### 需求\n要支持撤销\n\n### 方案\n删除前取快照\n\n### 实现\n1. 写代码\n\n### 验证\n测试全绿' })}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/### 需求/)).toBeInTheDocument();
+    expect(screen.getByText(/### 方案/)).toBeInTheDocument();
+    expect(screen.queryByText(/### 实现/)).toBeNull();
+
+    fireEvent.click(screen.getByText('展开'));
+
+    expect(screen.getByText(/### 实现/)).toBeInTheDocument();
+    expect(screen.getByText(/### 验证/)).toBeInTheDocument();
+  });
+
+  it('should say 展开全文 when only the rest of the text is hidden', () => {
+    render(
+      <EntryItem
+        {...baseProps}
+        entry={makeEntry({ detail: '### 需求\n一\n\n### 方案\n二\n\n### 实现\n三', files: undefined, diff: undefined })}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(getFootButton()).toHaveTextContent('展开全文');
+  });
+
+  it('should hide the bottom bar when everything is already visible', () => {
+    render(
+      <EntryItem
+        {...baseProps}
+        entry={makeEntry({ detail: '### 问题\n页面白屏', files: undefined, diff: undefined })}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    // 两节都露出来了,也没有文件与改动:不必再给「展开全文」;标题行的开关还在
+    expect(screen.queryByRole('button', { name: /展开全文/ })).toBeNull();
+    expect(screen.getByText('展开')).toBeInTheDocument();
+  });
+
+  it('should label the diff with its added and deleted line counts', () => {
+    render(
+      <EntryItem
+        {...baseProps}
+        entry={makeEntry({ files: undefined, diff: '+新增一行\n+再一行\n-删掉一行' })}
+        onSave={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(getFootButton()).toHaveTextContent('diff +2 −1');
   });
 
   it('should show the actual project badge when entry.project is set', () => {

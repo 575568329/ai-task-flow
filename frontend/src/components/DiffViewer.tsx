@@ -10,6 +10,10 @@ interface DiffViewerProps {
 
 type LineKind = 'hunk' | 'add' | 'del' | 'context' | 'meta';
 
+/** 增 / 删行的文字颜色:diff 正文与条目卡上的行数标注共用 */
+export const DIFF_ADD_TEXT_CLASS = 'text-emerald-600 dark:text-emerald-400';
+export const DIFF_DEL_TEXT_CLASS = 'text-red-600 dark:text-red-400';
+
 function classify(line: string): LineKind {
   if (line.startsWith('@@')) return 'hunk';
   if (line.startsWith('+++') || line.startsWith('---')) return 'meta';
@@ -20,11 +24,23 @@ function classify(line: string): LineKind {
 
 const KIND_CLASS: Record<LineKind, string> = {
   hunk: 'bg-primary/10 text-primary',
-  add: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  del: 'bg-red-500/10 text-red-600 dark:text-red-400',
+  add: `bg-emerald-500/10 ${DIFF_ADD_TEXT_CLASS}`,
+  del: `bg-red-500/10 ${DIFF_DEL_TEXT_CLASS}`,
   meta: 'text-muted-foreground font-semibold',
   context: '',
 };
+
+/** 统计 diff 里新增 / 删除的行数;文件头(--- / +++)与 hunk 行不算,口径与行着色一致 */
+export function countDiffLines(diff: string): { additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  for (const line of diff.split('\n')) {
+    const kind = classify(line);
+    if (kind === 'add') additions += 1;
+    else if (kind === 'del') deletions += 1;
+  }
+  return { additions, deletions };
+}
 
 export function DiffViewer({ text, className }: DiffViewerProps) {
   const lines = text.split('\n');

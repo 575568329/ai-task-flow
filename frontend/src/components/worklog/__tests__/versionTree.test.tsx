@@ -4,10 +4,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { VersionRequirementTree } from '../VersionRequirementTree';
+import { RECENT_LIMIT } from '../searchFilter';
 import type { WorklogData } from '@ai-task-flow/shared';
 
-// 右键菜单基于 radix-ui(monorepo 根 node_modules 与根 react@18 同层,双 React),
-// 交互测试只关心菜单项回调,这里 mock 为原生结构。
+// 右键菜单交互测试只关心菜单项回调,这里 mock 为原生结构,不依赖 radix 的定位与焦点管理。
 vi.mock('@/components/ui/context-menu', () => ({
   ContextMenu: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ContextMenuTrigger: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
@@ -39,6 +39,11 @@ afterEach(() => {
   cleanup(); // vitest 未开 globals,RTL 不会自动卸载,多次 render 会累积 DOM
 });
 
+/** 「最近」整行:按钮 + 右侧的计数 */
+function recentRow(): HTMLElement {
+  return screen.getByRole('button', { name: /最近/ }).parentElement!;
+}
+
 describe('VersionRequirementTree', () => {
   it('renders program → version tree with copyable ids', () => {
     render(<VersionRequirementTree data={data} selection={{}} onSelect={() => {}} />);
@@ -50,9 +55,52 @@ describe('VersionRequirementTree', () => {
 
   it('shows entry counts per version', () => {
     render(<VersionRequirementTree data={data} selection={{}} onSelect={() => {}} />);
-    expect(screen.getByText('1 条')).toBeTruthy();
+    // 「最近」行列出全部版本共 1 条,与 V8.0.8 行的计数相同
+    expect(screen.getAllByText('1 条')).toHaveLength(2);
     expect(screen.getByText('0 条')).toBeTruthy();
     expect(screen.getByText('2 版本')).toBeTruthy();
+  });
+
+  it('lists recent entries at the top and marks it current when no version is selected', () => {
+    const onSelect = vi.fn();
+    render(<VersionRequirementTree data={data} selection={{}} onSelect={onSelect} />);
+
+    const recent = screen.getByRole('button', { name: /最近/ });
+    expect(recent).toHaveAttribute('aria-current', 'true');
+    expect(recentRow()).toHaveTextContent('1 条');
+
+    fireEvent.click(recent);
+    expect(onSelect).toHaveBeenCalledWith({});
+  });
+
+  it('moves the current mark to the selected version', () => {
+    render(<VersionRequirementTree data={data} selection={{ versionId: 'v_1' }} onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /最近/ })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'V8.0.8' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('counts at most the number of entries the recent view can list', () => {
+    const many: WorklogData = {
+      projects: [], programs: [{ id: 'g_1', name: '建设主题A', createdAt: 1 }],
+      versions: [{
+        id: 'v_1', name: 'V8.0.8', programId: 'g_1', createdAt: 1,
+        entries: Array.from({ length: RECENT_LIMIT + 3 }, (_, index) => ({
+          id: `e${index}`, title: 't', detail: 'd', date: '2026-11-23', createdAt: index, updatedAt: index,
+        })),
+      }],
+    };
+    render(<VersionRequirementTree data={many} selection={{}} onSelect={() => {}} />);
+    // 计数在按钮右侧,查整行
+    expect(recentRow()).toHaveTextContent(`${RECENT_LIMIT} 条`);
+  });
+
+  it('uses the stronger muted tone for the entry count on the selected version row', () => {
+    render(<VersionRequirementTree data={data} selection={{ versionId: 'v_1' }} onSelect={() => {}} />);
+    // 选中行的底色是弱化底色,常规次要文字在上面只有 4.36:1
+    const [recentCount, versionCount] = screen.getAllByText('1 条'); // 「最近」行在树的最前
+    expect(versionCount.classList.contains('text-muted-foreground-strong')).toBe(true);
+    expect(recentCount.classList.contains('text-muted-foreground-strong')).toBe(false);
+    expect(screen.getByText('0 条').classList.contains('text-muted-foreground-strong')).toBe(false);
   });
 
   it('selects a version on row click', () => {

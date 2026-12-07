@@ -1,11 +1,12 @@
 // frontend/src/components/worklog/VersionRequirementTree.tsx
-// 左栏:建设主题 → 版本树(条目在右栏;需求层已移除)。
+// 左栏:「最近」+ 建设主题 → 版本树(条目在右栏;需求层已移除)。
+// 「最近」是跨版本的浏览视图(未选版本时的默认范围),选中它等于清空版本选择。
 // 主题行:名称 / 展开收起 / 复制 g_xxx / 版本数；版本行:名称 / 复制 v_xxx / 条目数。
 // selection 只含 { versionId }:主题只做分组,不参与选中。
 // 新建版本 / 删除版本 / 删除主题走弹窗;主题与版本重命名保持行内快速编辑。
 import { useEffect, useState } from 'react';
 import {
-  ChevronDown, ChevronRight, Tag, Pencil, Trash2, Check, X, Plus, Layers, AlertTriangle,
+  ChevronDown, ChevronRight, Tag, Pencil, Trash2, Check, X, Plus, Layers, AlertTriangle, History,
 } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { CopyIdButton } from '@/components/common/CopyIdButton';
 import { cn } from '@/lib/utils';
 import type { WorklogData, WorklogVersion } from '@ai-task-flow/shared';
+import { RECENT_LIMIT } from './searchFilter';
 
 export interface VersionSelection {
   versionId?: string;
@@ -106,6 +108,12 @@ export function VersionRequirementTree({
   const programIds = new Set(programs.map((p) => p.id));
   const orphanVersions = sortVersionsDesc(data.versions.filter((v) => !programIds.has(v.programId)));
   const isEmpty = programs.length === 0 && data.versions.length === 0;
+  const isRecentActive = !selection.versionId;
+  // 计数 = 选中后会列出的条数(「最近」有上限),与版本行「N 条」口径一致
+  const recentCount = Math.min(
+    data.versions.reduce((sum, version) => sum + version.entries.length, 0),
+    RECENT_LIMIT,
+  );
 
   /** 版本行(主题分组与未归属分组共用) */
   const renderVersion = (version: WorklogVersion) => {
@@ -114,7 +122,7 @@ export function VersionRequirementTree({
       <div key={version.id} className="ml-5">
         <div
           className={cn(
-            'hover:bg-accent flex items-center gap-1 rounded-md px-2 py-1.5',
+            'group hover:bg-accent flex items-center gap-1 rounded-md px-2 py-1.5',
             isVersionActive && 'bg-accent',
           )}
         >
@@ -123,6 +131,7 @@ export function VersionRequirementTree({
               <button
                 type="button"
                 onClick={() => onSelect({ versionId: version.id })}
+                aria-current={isVersionActive ? 'true' : undefined}
                 className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-medium"
               >
                 <Tag className="text-primary size-4 shrink-0" />
@@ -146,7 +155,15 @@ export function VersionRequirementTree({
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
-          <span className="text-muted-foreground shrink-0 text-[11px]">
+          {/* 选中与悬停时行底色是弱化底色,常规次要文字在上面只有 4.36:1,换加深一档 */}
+          <span
+            className={cn(
+              'shrink-0 text-[11px]',
+              isVersionActive
+                ? 'text-muted-foreground-strong'
+                : 'text-muted-foreground group-hover:text-muted-foreground-strong',
+            )}
+          >
             {version.entries.length} 条
           </span>
           <CopyIdButton id={version.id} iconOnly className="text-muted-foreground shrink-0" />
@@ -169,6 +186,35 @@ export function VersionRequirementTree({
 
   return (
     <div className="space-y-0.5">
+      {/* 「最近」:跨版本的默认范围,排在主题树之前 */}
+      <div
+        className={cn(
+          'group hover:bg-accent flex items-center gap-1 rounded-md px-2 py-1.5',
+          isRecentActive && 'bg-accent',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => onSelect({})}
+          aria-current={isRecentActive ? 'true' : undefined}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-medium"
+        >
+          <History className="text-primary size-4 shrink-0" />
+          <span className="flex-1 truncate">最近</span>
+        </button>
+        {/* 选中与悬停时行底色是弱化底色,常规次要文字在上面只有 4.36:1,换加深一档 */}
+        <span
+          className={cn(
+            'shrink-0 text-[11px]',
+            isRecentActive
+              ? 'text-muted-foreground-strong'
+              : 'text-muted-foreground group-hover:text-muted-foreground-strong',
+          )}
+        >
+          {recentCount} 条
+        </span>
+      </div>
+
       <div className="mb-1 flex items-center justify-between gap-1 px-1">
         <span className="text-muted-foreground text-[11px] font-medium">建设主题</span>
         <Button

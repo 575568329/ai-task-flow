@@ -1,11 +1,13 @@
 // frontend/src/components/worklog/__tests__/worklogFilterHints.test.tsx
-// 筛选完整性与提示:项目筛选下拉可叠加、record/update 的 warnings 走 info toast。
+// 筛选弹层与提示:项目 / 关联项目 / 阶段收在顶栏的「筛选」弹层里,生效数量显示在按钮上;
+// 筛选无结果时给「没有匹配的记录」而不是「还没有记录」;record/update 的 warnings 走 info toast。
 // 重依赖子组件打桩,只验证 WorklogView 的接线与渲染。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { WorklogView } from '../WorklogView';
 import { worklogApi } from '@/api/worklog';
 import { toast } from '@/components/ui/toaster';
+import { stageFilterLabel } from '@/lib/workStage';
 import type { WorklogData, WorklogEntry } from '@ai-task-flow/shared';
 
 vi.mock('@/api/worklog', () => ({
@@ -20,10 +22,7 @@ vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock('@/stores/uiStore', () => ({
-  useUIStore: <T,>(selector: (state: { viewEnterTick: Record<string, number> }) => T): T =>
-    selector({ viewEnterTick: {} }),
-}));
+vi.mock('@/components/ui/popover', async () => (await import('@/test/stubPopover')).stubPopover);
 
 vi.mock('../VersionRequirementTree', () => ({
   VersionRequirementTree: (props: {
@@ -43,7 +42,6 @@ vi.mock('../VersionDialog', () => ({ VersionDialog: () => null }));
 vi.mock('../DeleteVersionDialog', () => ({ DeleteVersionDialog: () => null }));
 vi.mock('../ProjectDictionaryDialog', () => ({ ProjectDictionaryDialog: () => null }));
 vi.mock('../AiGuideView', () => ({ AiGuideView: () => null }));
-vi.mock('@/components/common/WorkStageMultiSelect', () => ({ WorkStageMultiSelect: () => null }));
 
 vi.mock('../EntryItem', () => ({
   EntryItem: ({ entry, onSave }: {
@@ -91,7 +89,7 @@ const tree: WorklogData = {
     id: 'v_1', name: 'V1', programId: 'g_1', createdAt: 1,
     entries: [
       entry({ id: 'e_1', title: '条目A', project: '项目A', stage: 'dev', createdAt: 2 }),
-      entry({ id: 'e_2', title: '条目B', project: '项目B', stage: 'dev', createdAt: 1 }),
+      entry({ id: 'e_2', title: '条目B', project: '项目B', stage: 'review', createdAt: 1 }),
     ],
   }],
 };
@@ -99,6 +97,19 @@ const tree: WorklogData = {
 const mockedGetTree = vi.mocked(worklogApi.getTree);
 const mockedRecord = vi.mocked(worklogApi.record);
 const mockedUpdate = vi.mocked(worklogApi.update);
+
+// 有生效的筛选时,按钮的无障碍名称会带上数量(「筛选记录，2 个生效的筛选」)
+const FILTER_BUTTON = /^筛选记录/;
+
+/** 打开筛选弹层并进入某个版本 */
+async function openFiltersOnVersion() {
+  render(<WorklogView />);
+  await screen.findByTestId('tree');
+  fireEvent.click(screen.getByText('stub-select-version'));
+  await waitFor(() => expect(screen.getAllByTestId('entry-item')).toHaveLength(2));
+  fireEvent.click(screen.getByRole('button', { name: FILTER_BUTTON }));
+  return screen.getByRole('dialog');
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -111,29 +122,55 @@ afterEach(() => {
 
 describe('WorklogView 筛选与提示', () => {
   it('stacks the project filter with the selected version', async () => {
-    render(<WorklogView />);
-    await screen.findByTestId('tree');
-    fireEvent.click(screen.getByText('stub-select-version'));
+    const filters = await openFiltersOnVersion();
 
-    await waitFor(() => expect(screen.getAllByTestId('entry-item')).toHaveLength(2));
+    fireEvent.change(within(filters).getByLabelText('按项目筛选'), { target: { value: '项目B' } });
 
-    fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: '项目B' } });
-
+    // 改完立刻生效,不用等关闭弹层
     const items = screen.getAllByTestId('entry-item');
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('条目B');
   });
 
-  it('shows filter-empty hint instead of the "no records" hint when filters yield nothing', async () => {
-    render(<WorklogView />);
-    await screen.findByTestId('tree');
-    fireEvent.click(screen.getByText('stub-select-version'));
+  it('shows how many filters are active and clears them in one go', async () => {
+    const filters = await openFiltersOnVersion();
+    expect(screen.getByRole('button', { name: FILTER_BUTTON })).not.toHaveTextContent(/\d/);
+
+    fireEvent.change(within(filters).getByLabelText('按项目筛选'), { target: { value: '项目A' } });
+    const stageGroup = within(filters).getByRole('group', { name: '按阶段筛选' });
+    fireEvent.click(within(stageGroup).getByRole('button', { name: stageFilterLabel('dev') }));
+
+    // 项目 + 阶段 = 2 个生效的筛选;条目A 是开发阶段且属于项目A
+    expect(screen.getByRole('button', { name: FILTER_BUTTON })).toHaveTextContent('2');
+    expect(screen.getAllByTestId('entry-item')).toHaveLength(1);
+
+    fireEvent.click(within(filters).getByRole('button', { name: '清除筛选' }));
+
+    expect(screen.getByRole('button', { name: FILTER_BUTTON })).not.toHaveTextContent(/\d/);
+    expect(screen.getAllByTestId('entry-item')).toHaveLength(2);
+  });
+
+  it('keeps the filters after the popover is closed', async () => {
+    const filters = await openFiltersOnVersion();
+
+    fireEvent.change(within(filters).getByLabelText('按项目筛选'), { target: { value: '项目A' } });
+    fireEvent.click(within(filters).getByRole('button', { name: '完成' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByTestId('entry-item')).toHaveLength(1);
+  });
+
+  it('shows the no-match state when filters yield nothing and restores records on clear', async () => {
+    const filters = await openFiltersOnVersion();
+
+    fireEvent.change(within(filters).getByLabelText('按项目筛选'), { target: { value: '项目C' } });
+
+    const state = await screen.findByRole('region', { name: '没有匹配的记录' });
+    expect(within(state).queryByText(/还没有记录/)).toBeNull();
+
+    fireEvent.click(within(state).getByRole('button', { name: '清除筛选' }));
+
     await waitFor(() => expect(screen.getAllByTestId('entry-item')).toHaveLength(2));
-
-    fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: '项目C' } });
-
-    expect(await screen.findByText('当前筛选条件下没有匹配的记录。')).toBeInTheDocument();
-    expect(screen.queryByText(/还没有记录/)).toBeNull();
   });
 
   it('surfaces record warnings via info toast', async () => {

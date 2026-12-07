@@ -109,7 +109,6 @@ vi.mock('../ProjectDictionaryDialog', () => ({ ProjectDictionaryDialog: () => nu
 vi.mock('../EntryItem', () => ({ EntryItem: () => null }));
 vi.mock('../NewEntryForm', () => ({ NewEntryForm: () => null }));
 vi.mock('../AiGuideView', () => ({ AiGuideView: () => null }));
-vi.mock('@/components/common/WorkStageMultiSelect', () => ({ WorkStageMultiSelect: () => null }));
 
 const tree: WorklogData = {
   projects: [],

@@ -10,7 +10,7 @@ interface Props {
   ariaLabel?: string;
 }
 
-/** 表单单选阶段选择器;筛选场景用 WorkStageMultiSelect。 */
+/** 表单单选阶段选择器;筛选场景用 WorkStageFilterChips。 */
 export function WorkStageSelect({
   value,
   onChange,
