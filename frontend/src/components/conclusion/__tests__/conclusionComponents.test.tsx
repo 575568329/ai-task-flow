@@ -11,15 +11,6 @@ vi.mock('@/components/common/MessageContent', () => ({
   ),
 }));
 
-// Sheet 基于 @radix-ui/react-dialog，在 vitest 下会解析到根 react@18（双 React）。
-vi.mock('@/components/ui/sheet', () => ({
-  Sheet: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div>{children}</div> : null),
-  SheetContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SheetDescription: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-}));
-
 function summary(over: Partial<ConclusionSummary> = {}): ConclusionSummary {
   return {
     id: 'c_1', scope: 'project', project: 'ai-task-flow', title: '全局搜索方案',
@@ -52,6 +43,22 @@ function detail(): Conclusion {
   };
 }
 
+/** 展开态卡片;scope 限定本次 render 的容器(本文件未开全局 cleanup,DOM 会累积) */
+function renderExpanded(summaryOverride: Partial<ConclusionSummary> = {}) {
+  const view = render(
+    <ConclusionCardItem
+      summary={summary(summaryOverride)}
+      expanded
+      detail={detail()}
+      onToggle={vi.fn()}
+      onEdit={vi.fn()}
+      onPatch={vi.fn()}
+      onDelete={vi.fn()}
+    />,
+  );
+  return { ...view, scope: within(view.container) };
+}
+
 describe('ConclusionCardItem', () => {
   it('should show latest excerpt when collapsed and latest content when expanded', () => {
     const props = {
@@ -74,6 +81,98 @@ describe('ConclusionCardItem', () => {
     expect(screen.getByText(/补数据后改结论/)).toBeTruthy();
     // changeNote 与「变更：」同处一个 <p>，RTL 按元素整体文本精确匹配，故与上一行一致用正则
     expect(screen.getByText(/初始/)).toBeTruthy();
+  });
+
+  it('should show the clicked earlier revision in the main content instead of opening a drawer', () => {
+    const { scope } = renderExpanded();
+    // 默认展示最新一版;「查看本版全文」按钮与抽屉已移除
+    expect(scope.getByText('新结论')).toBeTruthy();
+    expect(scope.queryByText('旧结论')).toBeNull();
+    expect(scope.queryByText('查看本版全文')).toBeNull();
+
+    fireEvent.click(scope.getByRole('button', { name: /^rev 1\b/ }));
+
+    // 正文四节整体切到所选版本,最新版内容不再出现
+    expect(scope.getByText('旧结论')).toBeTruthy();
+    expect(scope.getByText('旧数据')).toBeTruthy();
+    expect(scope.queryByText('新结论')).toBeNull();
+    expect(scope.queryByText('待办X')).toBeNull();
+  });
+
+  it('should mark only the selected revision as current', () => {
+    const { scope } = renderExpanded();
+    expect(scope.getByRole('button', { name: /^rev 2\b/ })).toHaveAttribute('aria-current', 'true');
+
+    fireEvent.click(scope.getByRole('button', { name: /^rev 1\b/ }));
+
+    expect(scope.getByRole('button', { name: /^rev 1\b/ })).toHaveAttribute('aria-current', 'true');
+    expect(scope.getByRole('button', { name: /^rev 2\b/ })).not.toHaveAttribute('aria-current');
+  });
+
+  it('should flag history viewing and return to latest when 回到最新 is clicked', () => {
+    const { scope } = renderExpanded();
+    expect(scope.queryByText(/正在查看 rev 1/)).toBeNull();
+
+    fireEvent.click(scope.getByRole('button', { name: /^rev 1\b/ }));
+    expect(scope.getByText(/正在查看 rev 1/)).toBeTruthy();
+
+    fireEvent.click(scope.getByRole('button', { name: '回到最新' }));
+    expect(scope.queryByText(/正在查看 rev 1/)).toBeNull();
+    expect(scope.getByText('新结论')).toBeTruthy();
+  });
+
+  it('should reset to the latest revision after collapsing and expanding again', () => {
+    const props = {
+      summary: summary(), detail: detail(),
+      onToggle: vi.fn(), onEdit: vi.fn(), onPatch: vi.fn(), onDelete: vi.fn(),
+    };
+    const { rerender, container } = render(<ConclusionCardItem {...props} expanded />);
+    fireEvent.click(within(container).getByRole('button', { name: /^rev 1\b/ }));
+    expect(within(container).getByText('旧结论')).toBeTruthy();
+
+    rerender(<ConclusionCardItem {...props} expanded={false} />);
+    rerender(<ConclusionCardItem {...props} expanded />);
+
+    expect(within(container).getByText('新结论')).toBeTruthy();
+    expect(within(container).queryByText('旧结论')).toBeNull();
+  });
+
+  it('should open on the matched revision when the search hit an earlier revision', () => {
+    const { scope } = renderExpanded({ matchedRev: 1 });
+
+    expect(scope.getByText('旧结论')).toBeTruthy();
+    expect(scope.getByText(/正在查看 rev 1/)).toBeTruthy();
+  });
+
+  it('should move to the matched revision when a search arrives while the card is open', () => {
+    const props = {
+      summary: summary(), detail: detail(),
+      onToggle: vi.fn(), onEdit: vi.fn(), onPatch: vi.fn(), onDelete: vi.fn(),
+    };
+    const { rerender, container } = render(<ConclusionCardItem {...props} expanded />);
+    expect(within(container).getByText('新结论')).toBeTruthy();
+
+    // 卡片开着时输入只命中旧版的关键词:正文要跟到命中的版本,而不是停在最新版
+    rerender(<ConclusionCardItem {...props} summary={summary({ matchedRev: 1 })} expanded />);
+
+    expect(within(container).getByText('旧结论')).toBeTruthy();
+    expect(within(container).getByText(/正在查看 rev 1/)).toBeTruthy();
+  });
+
+  it('should stay on the latest revision after 回到最新 while the search keeps matching an earlier one', () => {
+    const props = {
+      summary: summary({ matchedRev: 1 }), detail: detail(),
+      onToggle: vi.fn(), onEdit: vi.fn(), onPatch: vi.fn(), onDelete: vi.fn(),
+    };
+    const { rerender, container } = render(<ConclusionCardItem {...props} expanded />);
+    fireEvent.click(within(container).getByRole('button', { name: '回到最新' }));
+    expect(within(container).getByText('新结论')).toBeTruthy();
+
+    // 同一份搜索结果重渲染(例如列表刷新):仍停在最新版
+    rerender(<ConclusionCardItem {...props} expanded />);
+
+    expect(within(container).getByText('新结论')).toBeTruthy();
+    expect(within(container).queryByText('旧结论')).toBeNull();
   });
 
   it('should render mapped project name and related project badges', () => {
